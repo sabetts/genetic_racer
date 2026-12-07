@@ -80,6 +80,72 @@ body {
   padding-top: 6px;
 }
 
+#brainPanel {
+  top: 14px;
+  right: 14px;
+  width: 420px;
+  padding: 10px 12px 10px;
+}
+
+body:not(.brain-open) #brainPanel {
+  display: none;
+}
+
+.brain-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.brain-head .hud-title {
+  margin-bottom: 0;
+}
+
+.brain-car {
+  color: var(--accent-2);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.brain-meta {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#brainCanvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  margin-top: 6px;
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+
+.brain-foot {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  color: rgba(143, 161, 179, 0.65);
+  font-size: 9.5px;
+}
+
+button.active {
+  border-color: rgba(255, 211, 77, 0.6);
+  color: var(--accent);
+}
+
+@media (max-width: 980px) {
+  #brainPanel {
+    width: 340px;
+  }
+}
+
 #controls {
   left: 50%;
   bottom: 16px;
@@ -138,4 +204,12 @@ body.ready #banner {
 body.headless .panel,
 body.headless #banner {
   display: none;
+}
+
+body.headless #brainPanel {
+  display: none;
+}
+
+body.headless.brain-open #brainPanel {
+  display: block;
 }

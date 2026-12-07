@@ -20,11 +20,22 @@
     <canvas id="spark" width="252" height="52"></canvas>
   </div>
 
+  <div id="brainPanel" class="panel">
+    <div class="brain-head">
+      <span class="hud-title">LEADER BRAIN</span>
+      <span id="brainCar" class="brain-car">—</span>
+    </div>
+    <div id="brainMeta" class="brain-meta">waiting for a leader</div>
+    <canvas id="brainCanvas"></canvas>
+    <div class="brain-foot"><span>node = activation</span><span>edge = weight</span></div>
+  </div>
+
   <div id="controls" class="panel">
     <button id="btnPause" type="button">Pause</button>
     <button id="btnSpeed" type="button">1×</button>
     <button id="btnRestart" type="button">Restart</button>
     <button id="btnSave" type="button">Save best</button>
+    <button id="btnBrain" type="button">Network</button>
     <label class="check"><input id="chkBest" type="checkbox"> best only</label>
   </div>
 

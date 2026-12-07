@@ -28,14 +28,14 @@ test.after(async () => {
   if (server) server.close();
 });
 
-async function openPage() {
+async function openPage(query) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.stack || error.message));
   page.on('console', (message) => {
     if (message.type() === 'error') errors.push(message.text());
   });
-  await page.goto(`${baseUrl}/dist/dev.html?mode=headless`, { waitUntil: 'load' });
+  await page.goto(`${baseUrl}/dist/dev.html${query || '?mode=headless'}`, { waitUntil: 'load' });
   await page.waitForFunction(() => window.Racer && window.Racer.ready);
   return { page, errors };
 }
@@ -68,6 +68,36 @@ async function canvasStats(page) {
   });
 }
 
+async function brainCanvasStats(page) {
+  return page.evaluate(() => {
+    const canvas = document.getElementById('brainCanvas');
+    const ctx = canvas.getContext('2d');
+    const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const colors = new Set();
+    let alphaSamples = 0;
+    let samples = 0;
+    let checksum = 0;
+    for (let i = 0; i < data.length; i += 4 * 97) {
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      const a = data[i + 3];
+      colors.add((r >> 3) + ',' + (g >> 3) + ',' + (b >> 3));
+      if (a > 0) alphaSamples++;
+      checksum = (checksum * 31 + r * 3 + g * 5 + b * 7 + a * 11) >>> 0;
+      samples++;
+    }
+    return {
+      width,
+      height,
+      colors: colors.size,
+      alphaSamples,
+      alphaFraction: samples ? alphaSamples / samples : 0,
+      checksum
+    };
+  });
+}
+
 test('page boots headless and renders the track', async () => {
   const { page, errors } = await openPage();
   const info = await page.evaluate(() => {
@@ -76,6 +106,7 @@ test('page boots headless and renders the track', async () => {
     return {
       ready: Racer.ready,
       headlessClass: document.body.classList.contains('headless'),
+      brainDisplay: getComputedStyle(document.getElementById('brainPanel')).display,
       count: t.count,
       totalLength: t.totalLength,
       centerline: t.centerline.length,
@@ -87,6 +118,7 @@ test('page boots headless and renders the track', async () => {
 
   assert.equal(info.ready, true);
   assert.equal(info.headlessClass, true);
+  assert.equal(info.brainDisplay, 'none');
   assert.ok(info.count > 100);
   assert.ok(info.totalLength > 1000);
   assert.equal(info.centerline, info.count);
@@ -222,8 +254,100 @@ test('training improves the best distance and produces a best-only frame', { tim
   await page.close();
 });
 
+test('leader brain panel renders live activations', { timeout: 120000 }, async () => {
+  const { page, errors } = await openPage('?mode=headless&brain=1');
+  const first = await page.evaluate(() => {
+    const h = Racer.harness;
+    h.resetEvolution(4321);
+    h.startGeneration();
+    h.tick(240);
+    Racer.refreshView();
+    const brain = h.getLeaderBrain();
+    return {
+      panel: getComputedStyle(document.getElementById('brainPanel')).display,
+      meta: document.getElementById('brainMeta').textContent,
+      car: document.getElementById('brainCar').textContent,
+      brain: {
+        index: brain.index,
+        step: brain.step,
+        decisionStep: brain.decisionStep,
+        sizes: brain.sizes,
+        layers: brain.layers.map((layer) => layer.values.length),
+        inputs: brain.inputs,
+        hidden: brain.layers[1].values,
+        rawOutputs: brain.rawOutputs,
+        actions: brain.actions
+      },
+      view: Racer.brainView.stats
+    };
+  });
+
+  assert.equal(first.panel, 'block');
+  assert.match(first.car, /car \d+/);
+  assert.match(first.meta, /G1/);
+  assert.deepEqual(Array.from(first.brain.sizes), [12, 16, 12, 3]);
+  assert.deepEqual(first.brain.layers, [12, 16, 12, 3]);
+  assert.equal(first.brain.inputs.length, 12);
+  assert.equal(first.brain.hidden.length, 16);
+  assert.equal(first.brain.rawOutputs.length, 3);
+  assert.ok(first.brain.actions.steer >= -1 && first.brain.actions.steer <= 1);
+  assert.ok(first.brain.actions.throttle >= 0 && first.brain.actions.throttle <= 1);
+  assert.ok(first.brain.actions.brake >= 0 && first.brain.actions.brake <= 1);
+  for (const value of first.brain.inputs) assert.ok(Number.isFinite(value));
+  for (const value of first.brain.hidden) assert.ok(Number.isFinite(value));
+  assert.equal(first.view.nodes, 43);
+  assert.equal(first.view.edges, 420);
+
+  const pixels = await brainCanvasStats(page);
+  assert.ok(pixels.colors > 20, `brain colors ${pixels.colors}`);
+  assert.ok(pixels.alphaSamples > 100, `brain alpha samples ${pixels.alphaSamples}`);
+  assert.ok(pixels.alphaFraction > 0.02);
+  await page.locator('#brainPanel').screenshot({ path: path.join(ARTIFACTS, 'e2e-brain-panel.png') });
+
+  const second = await page.evaluate(() => {
+    Racer.harness.tick(60);
+    Racer.refreshView();
+    const brain = Racer.harness.getLeaderBrain();
+    return {
+      step: brain.step,
+      hidden: brain.layers[1].values,
+      meta: document.getElementById('brainMeta').textContent
+    };
+  });
+  const pixels2 = await brainCanvasStats(page);
+  assert.ok(second.step > first.brain.step);
+  assert.notDeepEqual(second.hidden, first.brain.hidden);
+  assert.notEqual(second.meta, first.meta);
+  assert.notEqual(pixels2.checksum, pixels.checksum);
+
+  await page.screenshot({ path: path.join(ARTIFACTS, 'e2e-brain.png') });
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('brain panel toggles in windowed mode', async () => {
+  const { page, errors } = await openPage('?ui=1');
+  await page.waitForTimeout(400);
+  const opened = await page.evaluate(() => ({
+    display: getComputedStyle(document.getElementById('brainPanel')).display,
+    active: document.getElementById('btnBrain').classList.contains('active')
+  }));
+  assert.equal(opened.display, 'block');
+  assert.equal(opened.active, true);
+
+  await page.click('#btnBrain');
+  const closed = await page.evaluate(() => getComputedStyle(document.getElementById('brainPanel')).display);
+  assert.equal(closed, 'none');
+
+  await page.keyboard.press('n');
+  const reopened = await page.evaluate(() => getComputedStyle(document.getElementById('brainPanel')).display);
+  assert.equal(reopened, 'block');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('single-file build loads from file:// with no external assets', { timeout: 120000 }, async () => {
-  const fileUrl = pathToFileURL(path.join(__dirname, '..', 'dist', 'racer.html')).href + '?mode=headless';
+  const fileUrl = pathToFileURL(path.join(__dirname, '..', 'dist', 'racer.html')).href + '?mode=headless&brain=1';
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const errors = [];
   const failures = [];
@@ -241,12 +365,14 @@ test('single-file build loads from file:// with no external assets', { timeout: 
     stylesheets: document.querySelectorAll('link[rel="stylesheet"]').length,
     inlineScripts: document.querySelectorAll('script:not([src])').length,
     headless: document.body.classList.contains('headless'),
+    brainDisplay: getComputedStyle(document.getElementById('brainPanel')).display,
     totalLength: Racer.track.totalLength
   }));
   assert.equal(info.scripts, 0);
   assert.equal(info.stylesheets, 0);
   assert.ok(info.inlineScripts > 0);
   assert.equal(info.headless, true);
+  assert.equal(info.brainDisplay, 'block');
   assert.ok(info.totalLength > 1000);
 
   const best = await page.evaluate(() => {
@@ -255,13 +381,16 @@ test('single-file build loads from file:// with no external assets', { timeout: 
     const summary = h.runGeneration();
     h.startGeneration();
     h.tick(180);
-    h.render();
+    Racer.refreshView();
     return summary.bestFitness;
   });
   assert.ok(Number.isFinite(best) && best >= 0);
 
   const pixels = await canvasStats(page);
+  const brainPixels = await brainCanvasStats(page);
   assert.ok(pixels.colors > 25);
+  assert.ok(brainPixels.colors > 20);
+  assert.ok(brainPixels.alphaSamples > 100);
   await page.screenshot({ path: path.join(ARTIFACTS, 'e2e-single-file.png') });
   assert.deepEqual(failures, []);
   assert.deepEqual(errors, []);

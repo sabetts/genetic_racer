@@ -32,7 +32,7 @@ async function main() {
   });
 
   try {
-    await page.goto(`${url}/dist/dev.html?mode=headless`, { waitUntil: 'load' });
+    await page.goto(`${url}/dist/dev.html?mode=headless&brain=1`, { waitUntil: 'load' });
     await page.waitForFunction(() => window.Racer && window.Racer.ready);
 
     const trained = await page.evaluate(
@@ -63,7 +63,7 @@ async function main() {
       const harness = Racer.harness;
       harness.startGeneration();
       harness.tick(120);
-      harness.render();
+      Racer.refreshView();
     });
 
     const shots = [];
@@ -73,7 +73,7 @@ async function main() {
       if (step > elapsed) {
         await page.evaluate((delta) => {
           Racer.harness.tick(delta);
-          Racer.harness.render();
+          Racer.refreshView();
         }, step - elapsed);
         elapsed = step;
       }
@@ -86,11 +86,15 @@ async function main() {
       Racer.harness.setOnlyBest(true);
       Racer.harness.startGeneration();
       Racer.harness.tick(600);
-      Racer.harness.render();
+      Racer.refreshView();
     });
     const bestFile = path.join(args.out, 'snap-best.png');
     await page.screenshot({ path: bestFile });
     shots.push(bestFile);
+
+    const brainFile = path.join(args.out, 'snap-brain.png');
+    await page.locator('#brainPanel').screenshot({ path: brainFile });
+    shots.push(brainFile);
 
     console.log(
       JSON.stringify(

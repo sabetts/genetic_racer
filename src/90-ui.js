@@ -8,12 +8,15 @@
   const config = Racer.config;
   const canvas = document.getElementById('stage');
   const spark = document.getElementById('spark');
+  const brainCanvas = document.getElementById('brainCanvas');
   const renderer = Racer.createRenderer(canvas, config);
+  const brainView = Racer.createNetView(brainCanvas, config);
   const track = Racer.buildTrack(config);
   const harness = Racer.createHarness({ config, track, renderer });
 
   Racer.track = track;
   Racer.renderer = renderer;
+  Racer.brainView = brainView;
   Racer.harness = harness;
 
   const el = (id) => document.getElementById(id);
@@ -27,6 +30,9 @@
     speed: el('btnSpeed'),
     restart: el('btnRestart'),
     save: el('btnSave'),
+    brain: el('btnBrain'),
+    brainCar: el('brainCar'),
+    brainMeta: el('brainMeta'),
     onlyBest: el('chkBest')
   };
 
@@ -38,6 +44,8 @@
   let lastDom = 0;
   let accumulator = 0;
   let sparkKey = '';
+  let brainOpen = headless ? params.get('brain') === '1' : true;
+  let lastBrainMetaKey = '';
 
   function fmtDistance(px) {
     return `${Math.round(px)} px`;
@@ -125,6 +133,43 @@
     updateDom();
   }
 
+  function drawBrain(force) {
+    if (!brainOpen) return;
+    const brain = harness.getLeaderBrain();
+    if (force) brainView.resize();
+    brainView.draw(brain, force);
+
+    const key = brain
+      ? `${brain.generation}:${brain.index}:${brain.decisionStep}:${brain.stale ? 1 : 0}`
+      : 'none';
+    if (!force && key === lastBrainMetaKey) return;
+    lastBrainMetaKey = key;
+
+    if (!brain) {
+      ui.brainCar.textContent = '—';
+      ui.brainMeta.textContent = 'waiting for a leader';
+      return;
+    }
+
+    ui.brainCar.textContent = `car ${String(brain.index).padStart(2, '0')}`;
+    const laps = `${brain.laps} lap${brain.laps === 1 ? '' : 's'}`;
+    const stateLabel = !brain.alive ? ' · crashed' : brain.stale ? ' · final' : '';
+    ui.brainMeta.textContent =
+      `G${brain.generation + 1} · ${brain.time.toFixed(1)}s · ${laps} · ` +
+      `${Math.round(brain.progress)}px · ${Math.round(brain.speed)}px/s${stateLabel}`;
+  }
+
+  function setBrainOpen(value) {
+    brainOpen = !!value;
+    document.body.classList.toggle('brain-open', brainOpen);
+    ui.brain.classList.toggle('active', brainOpen);
+    lastBrainMetaKey = '';
+    if (brainOpen) {
+      brainView.resize();
+      drawBrain(true);
+    }
+  }
+
   function cycleSpeed(direction) {
     speedIndex = (speedIndex + (direction < 0 ? speeds.length - 1 : 1)) % speeds.length;
     updateDom();
@@ -134,6 +179,7 @@
     restartSeed = (Math.imul(restartSeed, 1664525) + 1013904223) >>> 0;
     harness.resetEvolution(restartSeed);
     sparkKey = '';
+    lastBrainMetaKey = '';
     setPaused(false);
   }
 
@@ -169,6 +215,7 @@
   ui.speed.addEventListener('click', () => cycleSpeed(1));
   ui.restart.addEventListener('click', restart);
   ui.save.addEventListener('click', saveBest);
+  ui.brain.addEventListener('click', () => setBrainOpen(!brainOpen));
   ui.onlyBest.addEventListener('change', (e) => setOnlyBest(e.target.checked));
 
   window.addEventListener('keydown', (event) => {
@@ -183,6 +230,8 @@
       cycleSpeed(-1);
     } else if (key === 'r' || key === 'R') {
       restart();
+    } else if (key === 'n' || key === 'N') {
+      setBrainOpen(!brainOpen);
     } else if (key === 'b' || key === 'B') {
       setOnlyBest(!ui.onlyBest.checked);
     }
@@ -205,6 +254,7 @@
     }
 
     harness.render();
+    drawBrain();
     if (now - lastDom > 100) {
       lastDom = now;
       updateDom();
@@ -212,9 +262,18 @@
     requestAnimationFrame(frame);
   }
 
+  function refreshView() {
+    harness.render();
+    drawBrain(true);
+    updateDom();
+  }
+
+  Racer.refreshView = refreshView;
+
   harness.resetEvolution(config.seed);
   document.body.classList.add('ready');
-  updateDom();
+  setBrainOpen(brainOpen);
+  refreshView();
   Racer.ready = true;
 
   if (!headless) {
