@@ -32,7 +32,16 @@
     return points;
   }
 
-  function resampleLoop(points, count) {
+  function widthWave(count, mid, amp, freq, phase) {
+    const widths = [];
+    for (let i = 0; i < count; i++) {
+      const angle = (i / count) * TAU;
+      widths.push(mid + amp * Math.cos(freq * angle + (phase || 0)));
+    }
+    return widths;
+  }
+
+  function resampleLoop(points, count, widths) {
     const total = points.length;
     const cumulative = [0];
     for (let i = 1; i <= total; i++) {
@@ -42,6 +51,7 @@
     }
     const length = cumulative[total];
     const out = [];
+    const outWidths = widths ? [] : null;
     for (let k = 0; k < count; k++) {
       const target = length * (k / count);
       let i = 0;
@@ -51,16 +61,25 @@
       const a = points[i];
       const b = points[(i + 1) % total];
       out.push([a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u]);
+      if (outWidths) {
+        const wa = widths[i];
+        const wb = widths[(i + 1) % total];
+        outWidths.push(wa + (wb - wa) * u);
+      }
     }
-    return out;
+    return outWidths ? { controlPoints: out, widths: outWidths } : out;
   }
 
-  function switchbackPoints(xLeft, xRight, yTop, passes, spacing, bow, returnRadius, count) {
-    const turnRadius = spacing / 2;
+  function switchbackPoints(options) {
+    const { xLeft, xRight, passes, bows, returnRadius, count } = options;
+    const passWidth = options.passWidth;
+    const returnWidth = options.returnWidth;
     const fine = [];
+    const fineWidths = [];
     const steps = 90;
-    for (let i = 0; i < passes; i++) {
-      const y = yTop + i * spacing;
+    for (let i = 0; i < passes.length; i++) {
+      const y = passes[i];
+      const bow = bows[i] || 0;
       const rightward = i % 2 === 0;
       const startX = rightward ? xLeft : xRight;
       const endX = rightward ? xRight : xLeft;
@@ -70,8 +89,10 @@
           startX + (endX - startX) * u,
           y + bow * Math.sin(Math.PI * u) ** 2
         ]);
+        fineWidths.push(passWidth);
       }
-      if (i < passes - 1) {
+      if (i < passes.length - 1) {
+        const turnRadius = (passes[i + 1] - y) / 2;
         const side = rightward ? 1 : -1;
         const centerY = y + turnRadius;
         for (let k = 0; k < steps; k++) {
@@ -80,10 +101,12 @@
             endX + side * turnRadius * Math.cos(angle),
             centerY + turnRadius * Math.sin(angle)
           ]);
+          fineWidths.push(passWidth);
         }
       }
     }
-    const yBottom = yTop + (passes - 1) * spacing;
+    const yTop = passes[0];
+    const yBottom = passes[passes.length - 1];
     const centerY = (yTop + yBottom) / 2;
     const radiusY = (yBottom - yTop) / 2;
     for (let k = 0; k < steps * 2; k++) {
@@ -92,8 +115,9 @@
         xLeft + returnRadius * Math.cos(angle),
         centerY + radiusY * Math.sin(angle)
       ]);
+      fineWidths.push(returnWidth);
     }
-    return resampleLoop(fine, count);
+    return resampleLoop(fine, count, fineWidths);
   }
 
   const circuit = {
@@ -288,12 +312,12 @@
     camera: 'follow',
     cameraSpan: 680,
     maxSeconds: 26,
-    width: 56,
+    width: 100,
     samplesPerSegment: 8,
-    controlPoints: wobblePoints(850, 585, 474, 208, [
-      { amp: 21, freq: 3, phase: 3.65 },
-      { amp: 13, freq: 8, phase: 2.52 },
-      { amp: 11, freq: 13, phase: 4.92 }
+    controlPoints: wobblePoints(850, 585, 450, 204, [
+      { amp: 20, freq: 4, phase: 1.1 },
+      { amp: 10, freq: 7, phase: 2.7 },
+      { amp: 8, freq: 12, phase: 4.2 }
     ]),
     bales: []
   };
@@ -304,7 +328,8 @@
     camera: 'follow',
     cameraSpan: 680,
     maxSeconds: 26,
-    width: 56,
+    width: 70,
+    widths: widthWave(208, 70, 24, 3, 4.5),
     samplesPerSegment: 8,
     controlPoints: wobblePoints(850, 585, 471, 208, [
       { amp: 26, freq: 5, phase: 5.64 },
@@ -314,15 +339,27 @@
     bales: []
   };
 
+  const mountainPassLayout = switchbackPoints({
+    xLeft: 700,
+    xRight: 1020,
+    passes: [130, 280, 480, 640, 845, 995],
+    bows: [18, 40, 16, 44, 22, 36],
+    returnRadius: 240,
+    count: 340,
+    passWidth: 86,
+    returnWidth: 54
+  });
+
   const mountainPass = {
     id: 'mountain-pass',
     name: 'Mountain Pass',
     camera: 'follow',
     cameraSpan: 760,
     maxSeconds: 30,
-    width: 48,
+    width: 86,
+    widths: mountainPassLayout.widths,
     samplesPerSegment: 8,
-    controlPoints: switchbackPoints(700, 1000, 140, 8, 120, 25, 240, 220),
+    controlPoints: mountainPassLayout.controlPoints,
     bales: []
   };
 
