@@ -8,11 +8,11 @@
     "build:dev": "node build.js --dev",
     "serve": "node scripts/serve.js",
     "pretest": "node build.js --dev && node build.js",
-    "test": "node --test test/",
+    "test": "node --test test/unit.test.js test/e2e.test.js",
     "test:unit": "node --test test/unit.test.js",
     "test:e2e": "node --test test/e2e.test.js",
     "snap": "node scripts/snap.js",
-    "verify": "node build.js --dev && node --test test/"
+    "verify": "node build.js --dev && node build.js && node --test test/unit.test.js test/e2e.test.js"
   },
   "devDependencies": {
     "playwright": "1.65.2"

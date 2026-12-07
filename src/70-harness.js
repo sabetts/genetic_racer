@@ -313,7 +313,15 @@
     }
 
     function getBestGenome() {
-      return evolver && evolver.bestEverGenome ? Array.from(evolver.bestEverGenome) : null;
+      if (evolver && evolver.bestEverGenome) return Array.from(evolver.bestEverGenome);
+      if (episode && episode.cars.length) {
+        let best = episode.cars[0];
+        for (const car of episode.cars) {
+          if (car.maxProgress > best.maxProgress) best = car;
+        }
+        return Array.from(best.genome);
+      }
+      return null;
     }
 
     function getTrackInfo() {

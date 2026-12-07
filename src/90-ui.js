@@ -144,7 +144,7 @@
     const payload = {
       version: 1,
       seed: restartSeed,
-      generation: evolver ? evolver.bestEverGeneration : null,
+      generation: evolver && evolver.bestEverGeneration >= 0 ? evolver.bestEverGeneration : harness.state.gen,
       sizes: Racer.nn.layerSizes(config),
       sensors: config.sensors,
       genome
