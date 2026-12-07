@@ -44,7 +44,7 @@
     let stats = { nodes: 0, edges: 0, leader: null };
     let layerScales = [];
     let scaleLeaderKey = '';
-    let autoMode = true;
+    let autoMode = false;
 
     function ensureSize() {
       const nextDpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));

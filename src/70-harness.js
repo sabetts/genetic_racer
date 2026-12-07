@@ -5,7 +5,7 @@
 
   function createHarness(options) {
     const config = options.config;
-    const track = options.track;
+    let track = options.track;
     const renderer = options.renderer;
     const dt = config.sim.dt;
     const decisionEvery = Math.max(1, Math.floor(config.sim.decisionEvery || 1));
@@ -16,13 +16,15 @@
       gen: 0,
       alive: 0,
       bestIndex: -1,
+      leaderIndex: -1,
       bestFitness: 0,
       bestLaps: 0,
       everBest: 0,
       simTime: 0,
       stepCount: 0,
       mode: 'idle',
-      onlyBest: false
+      onlyBest: false,
+      cameraMode: options.cameraMode || (options.track && options.track.camera) || 'fit'
     };
 
     let renderEnabled = options.render !== false;
@@ -75,6 +77,7 @@
       state.stepCount = episode.stepCount;
       state.alive = episode.aliveCount;
       state.bestIndex = episode.bestIndex;
+      state.leaderIndex = episode.leaderIndex;
       let best = -Infinity;
       for (let i = 0; i < episode.cars.length; i++) {
         const p = episode.cars[i].maxProgress;
@@ -97,6 +100,7 @@
       state.gen = 0;
       state.alive = 0;
       state.bestIndex = -1;
+      state.leaderIndex = -1;
       state.bestFitness = 0;
       state.bestLaps = 0;
       state.everBest = 0;
@@ -174,6 +178,7 @@
       const car = state.cars[0];
       if (car) {
         state.bestIndex = 0;
+        state.leaderIndex = 0;
         state.bestFitness = car.maxProgress;
         state.bestLaps = car.laps || 0;
         state.everBest = Math.max(state.everBest, car.maxProgress);
@@ -236,6 +241,9 @@
         track,
         cars: state.cars,
         bestIndex: state.bestIndex,
+        leaderIndex: state.leaderIndex,
+        cameraMode: state.cameraMode,
+        trackName: track.name,
         gen: state.mode === 'evolve' ? state.gen : null,
         alive: state.alive,
         bestFitness: state.bestFitness,
@@ -259,6 +267,39 @@
       autoNext = !!enabled;
     }
 
+    function setCameraMode(mode) {
+      if (mode !== 'fit' && mode !== 'follow') return;
+      state.cameraMode = mode;
+      render();
+    }
+
+    function setTrackById(id, options2) {
+      const def = Racer.getTrackDef(id);
+      if (!def) throw new Error(`Unknown track: ${id}`);
+      track = Racer.buildTrack(def);
+      Racer.track = track;
+      state.track = track;
+      state.cameraMode = (options2 && options2.cameraMode) || track.camera || 'fit';
+      lastBrain = null;
+      lastBrainKey = '';
+      if (renderer && renderer.resetCamera) renderer.resetCamera();
+      resetEvolution(options2 && options2.seed != null ? options2.seed : undefined);
+      return getTrackInfo();
+    }
+
+    function getTracks() {
+      return Racer.trackDefs.map((def) => ({
+        id: def.id,
+        name: def.name,
+        camera: def.camera || 'fit',
+        cameraSpan: def.cameraSpan || 700,
+        maxSeconds: def.maxSeconds || config.sim.maxSeconds,
+        width: def.width,
+        widths: def.widths ? def.widths.slice() : null,
+        baleCount: def.bales ? def.bales.length : 0
+      }));
+    }
+
     function setInput(input) {
       manualInput = {
         steer: clamp(input.steer || 0, -1, 1),
@@ -280,6 +321,7 @@
         alive: car.alive,
         finished: !!car.finished,
         reason: car.reason,
+        hitBale: car.hitBale,
         progress: car.progress,
         maxProgress: car.maxProgress,
         lateral: car.lateral,
@@ -299,7 +341,14 @@
       return {
         mode: state.mode,
         generation: state.gen,
+        trackId: track.id,
+        trackName: track.name,
         alive: state.alive,
+        leaderIndex: state.leaderIndex,
+        cameraMode: state.cameraMode,
+        baleCount: track.baleCount,
+        minWidth: track.minWidth,
+        maxWidth: track.maxWidth,
         bestFitness: state.bestFitness,
         bestLaps: state.bestLaps,
         everBest: stats ? stats.bestEverFitness : state.everBest,
@@ -335,14 +384,14 @@
     }
 
     function getLeaderBrain() {
-      const car = state.bestIndex >= 0 ? state.cars[state.bestIndex] : null;
+      const car = state.leaderIndex >= 0 ? state.cars[state.leaderIndex] : null;
       if (!episode || !car || !car.net || !car.inputs) {
         if (lastBrain) lastBrain.stale = true;
         return lastBrain;
       }
 
       const decisionStep = Math.floor(state.stepCount / decisionEvery);
-      const key = `${state.gen}:${state.bestIndex}:${decisionStep}`;
+      const key = `${state.gen}:${state.leaderIndex}:${decisionStep}`;
       if (lastBrain && key === lastBrainKey) return lastBrain;
 
       const sizes = Racer.nn.layerSizes(config);
@@ -363,7 +412,7 @@
       const actions = Racer.nn.actionsFromOutput(rawOutputs);
 
       lastBrain = {
-        index: state.bestIndex,
+        index: state.leaderIndex,
         generation: state.gen,
         step: state.stepCount,
         decisionStep,
@@ -389,9 +438,25 @@
 
     function getTrackInfo() {
       return {
+        id: track.id,
+        name: track.name,
+        camera: track.camera,
+        cameraSpan: track.cameraSpan,
+        maxSeconds: track.maxSeconds,
         count: track.count,
         totalLength: track.totalLength,
         halfWidth: track.halfWidth,
+        minWidth: track.minWidth,
+        maxWidth: track.maxWidth,
+        baleCount: track.baleCount,
+        bales: track.bales.map((bale) => ({
+          index: bale.index,
+          x: bale.x,
+          y: bale.y,
+          angle: bale.angle,
+          length: bale.length,
+          width: bale.width
+        })),
         bounds: track.bounds,
         start: { x: track.startX, y: track.startY, heading: track.startHeading },
         centerline: Array.from({ length: track.count }, (_, i) => [track.cx[i], track.cy[i]])
@@ -407,7 +472,12 @@
     return {
       state,
       config,
-      track,
+      get track() {
+        return track;
+      },
+      get cameraMode() {
+        return state.cameraMode;
+      },
       resetEvolution,
       startGeneration,
       completeActive,
@@ -419,6 +489,9 @@
       setRenderEnabled,
       setAutoNext,
       setOnlyBest,
+      setCameraMode,
+      setTrackById,
+      getTracks,
       setInput,
       getCars,
       getStats,

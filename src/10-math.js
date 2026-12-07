@@ -77,6 +77,30 @@
     return out;
   }
 
+  function sampleCatmullRomScalar(values, samplesPerSegment) {
+    const n = values.length;
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const p0 = values[(i - 1 + n) % n];
+      const p1 = values[i];
+      const p2 = values[(i + 1) % n];
+      const p3 = values[(i + 2) % n];
+      for (let s = 0; s < samplesPerSegment; s++) {
+        const t = s / samplesPerSegment;
+        const t2 = t * t;
+        const t3 = t2 * t;
+        out.push(
+          0.5 *
+            (2 * p1 +
+              (-p0 + p2) * t +
+              (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
+              (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
+        );
+      }
+    }
+    return out;
+  }
+
   function pointSegmentDistanceSq(px, py, x1, y1, x2, y2) {
     const dx = x2 - x1;
     const dy = y2 - y1;
@@ -124,6 +148,7 @@
     hashSeed,
     gaussian,
     sampleCatmullRom,
+    sampleCatmullRomScalar,
     pointSegmentDistanceSq,
     raySegment,
     polygonArea

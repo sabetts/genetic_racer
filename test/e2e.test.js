@@ -98,6 +98,36 @@ async function brainCanvasStats(page) {
   });
 }
 
+async function minimapStats(page) {
+  return page.evaluate(() => {
+    const canvas = document.getElementById('minimap');
+    const ctx = canvas.getContext('2d');
+    const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const colors = new Set();
+    let alphaSamples = 0;
+    let samples = 0;
+    let checksum = 0;
+    for (let i = 0; i < data.length; i += 4 * 29) {
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      const a = data[i + 3];
+      colors.add((r >> 3) + ',' + (g >> 3) + ',' + (b >> 3));
+      if (a > 0) alphaSamples++;
+      checksum = (checksum * 31 + r * 3 + g * 5 + b * 7 + a * 11) >>> 0;
+      samples++;
+    }
+    return {
+      width,
+      height,
+      colors: colors.size,
+      alphaSamples,
+      alphaFraction: samples ? alphaSamples / samples : 0,
+      checksum
+    };
+  });
+}
+
 test('page boots headless and renders the track', async () => {
   const { page, errors } = await openPage();
   const info = await page.evaluate(() => {
@@ -107,6 +137,8 @@ test('page boots headless and renders the track', async () => {
       ready: Racer.ready,
       headlessClass: document.body.classList.contains('headless'),
       brainDisplay: getComputedStyle(document.getElementById('brainPanel')).display,
+      mapDisplay: getComputedStyle(document.getElementById('mapPanel')).display,
+      brainAuto: Racer.brainView.auto,
       count: t.count,
       totalLength: t.totalLength,
       centerline: t.centerline.length,
@@ -119,6 +151,8 @@ test('page boots headless and renders the track', async () => {
   assert.equal(info.ready, true);
   assert.equal(info.headlessClass, true);
   assert.equal(info.brainDisplay, 'none');
+  assert.equal(info.mapDisplay, 'none');
+  assert.equal(info.brainAuto, false);
   assert.ok(info.count > 100);
   assert.ok(info.totalLength > 1000);
   assert.equal(info.centerline, info.count);
@@ -300,11 +334,34 @@ test('leader brain panel renders live activations', { timeout: 120000 }, async (
   assert.equal(first.view.nodes, 43);
   assert.equal(first.view.edges, 420);
 
+  const initialMode = await page.evaluate(() => ({
+    auto: Racer.brainView.auto,
+    label: document.getElementById('btnBrainAuto').textContent,
+    legend: document.getElementById('brainLegendRight').textContent
+  }));
+  assert.equal(initialMode.auto, false);
+  assert.equal(initialMode.label, 'FIXED');
+  assert.match(initialMode.legend, /static/);
+
   const pixels = await brainCanvasStats(page);
   assert.ok(pixels.colors > 20, `brain colors ${pixels.colors}`);
   assert.ok(pixels.alphaSamples > 100, `brain alpha samples ${pixels.alphaSamples}`);
   assert.ok(pixels.alphaFraction > 0.02);
   await page.locator('#brainPanel').screenshot({ path: path.join(ARTIFACTS, 'e2e-brain-panel.png') });
+
+  await page.click('#btnBrainAuto');
+  const autoNow = await page.evaluate(() => ({
+    auto: Racer.brainView.auto,
+    label: document.getElementById('btnBrainAuto').textContent,
+    legend: document.getElementById('brainLegendRight').textContent
+  }));
+  assert.equal(autoNow.auto, true);
+  assert.equal(autoNow.label, 'AUTO');
+  assert.match(autoNow.legend, /live signal/);
+  await page.evaluate(() => {
+    const canvas = document.getElementById('brainCanvas');
+    window.__brainPrev = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+  });
 
   const second = await page.evaluate(() => {
     Racer.harness.tick(60);
@@ -383,10 +440,17 @@ test('brain panel toggles in windowed mode', async () => {
   await page.waitForTimeout(400);
   const opened = await page.evaluate(() => ({
     display: getComputedStyle(document.getElementById('brainPanel')).display,
+    map: getComputedStyle(document.getElementById('mapPanel')).display,
     active: document.getElementById('btnBrain').classList.contains('active')
   }));
   assert.equal(opened.display, 'block');
+  assert.equal(opened.map, 'block');
   assert.equal(opened.active, true);
+
+  await page.keyboard.press('m');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('mapPanel')).display), 'none');
+  await page.keyboard.press('m');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('mapPanel')).display), 'block');
 
   await page.click('#btnBrain');
   const closed = await page.evaluate(() => getComputedStyle(document.getElementById('brainPanel')).display);
@@ -397,15 +461,212 @@ test('brain panel toggles in windowed mode', async () => {
   assert.equal(reopened, 'block');
 
   await page.keyboard.press('a');
-  const autoOff = await page.evaluate(() => ({
+  const autoOn = await page.evaluate(() => ({
     auto: Racer.brainView.auto,
     label: document.getElementById('btnBrainAuto').textContent
   }));
-  assert.equal(autoOff.auto, false);
-  assert.equal(autoOff.label, 'FIXED');
+  assert.equal(autoOn.auto, true);
+  assert.equal(autoOn.label, 'AUTO');
   await page.keyboard.press('a');
-  const autoOn = await page.evaluate(() => Racer.brainView.auto);
-  assert.equal(autoOn, true);
+  const autoOff = await page.evaluate(() => Racer.brainView.auto);
+  assert.equal(autoOff, false);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('large track follows the leading car with fit/follow camera', { timeout: 120000 }, async () => {
+  const { page, errors } = await openPage('?mode=headless&ui=1&brain=0&track=grand-loop');
+  const first = await page.evaluate(() => {
+    const h = Racer.harness;
+    h.startGeneration();
+    h.tick(300);
+    Racer.refreshView();
+    const camera = Racer.renderer.stats.camera;
+    const leader = h.state.cars[h.state.leaderIndex];
+    const info = h.getTrackInfo();
+    return {
+      id: info.id,
+      bounds: info.bounds,
+      cameraMode: h.state.cameraMode,
+      camera,
+      leader: { x: leader.x, y: leader.y },
+      leaderIndex: h.state.leaderIndex,
+      map: Racer.minimap.stats,
+      mapDisplay: getComputedStyle(document.getElementById('mapPanel')).display,
+      brainDisplay: getComputedStyle(document.getElementById('brainPanel')).display,
+      options: Array.from(document.querySelectorAll('#selTrack option')).map((option) => option.value),
+      selected: document.getElementById('selTrack').value,
+      trackName: document.getElementById('mapName').textContent,
+      cameraLabel: document.getElementById('btnCamera').textContent
+    };
+  });
+
+  assert.equal(first.id, 'grand-loop');
+  assert.equal(first.cameraMode, 'follow');
+  assert.equal(first.camera.mode, 'follow');
+  assert.equal(first.cameraLabel, 'Follow');
+  assert.ok(first.camera.visibleW < first.bounds.maxX - first.bounds.minX);
+  assert.ok(first.camera.visibleH < first.bounds.maxY - first.bounds.minY);
+  const offset = Math.hypot(
+    first.camera.centerX - first.leader.x,
+    first.camera.centerY - first.leader.y
+  );
+  assert.ok(offset < 260, `camera offset ${offset}`);
+  assert.equal(first.mapDisplay, 'block');
+  assert.equal(first.brainDisplay, 'none');
+  assert.deepEqual(first.options, ['circuit', 'grand-loop', 'narrows', 'bale-run']);
+  assert.equal(first.selected, 'grand-loop');
+  assert.equal(first.trackName, 'Grand Loop');
+  assert.equal(first.map.leader, first.leaderIndex);
+  assert.ok(first.map.cars > 0);
+
+  const mapPixels = await minimapStats(page);
+  assert.ok(mapPixels.colors > 8, `minimap colors ${mapPixels.colors}`);
+  assert.ok(mapPixels.alphaSamples > 100);
+  await page.screenshot({ path: path.join(ARTIFACTS, 'e2e-grand-follow.png') });
+
+  const moved = await page.evaluate(() => {
+    const before = { x: Racer.renderer.stats.camera.centerX, y: Racer.renderer.stats.camera.centerY };
+    Racer.harness.tick(240);
+    Racer.refreshView();
+    const h = Racer.harness;
+    const camera = Racer.renderer.stats.camera;
+    const leader = h.state.cars[h.state.leaderIndex];
+    return {
+      before,
+      after: { x: camera.centerX, y: camera.centerY },
+      leader: { x: leader.x, y: leader.y },
+      offset: Math.hypot(camera.centerX - leader.x, camera.centerY - leader.y)
+    };
+  });
+  assert.ok(
+    Math.hypot(moved.after.x - moved.before.x, moved.after.y - moved.before.y) > 50,
+    'camera should move with the leader'
+  );
+  assert.ok(moved.offset < 260, `follow offset ${moved.offset}`);
+
+  await page.keyboard.press('c');
+  const fit = await page.evaluate(() => {
+    const h = Racer.harness;
+    const camera = Racer.renderer.stats.camera;
+    const info = h.getTrackInfo();
+    return {
+      mode: h.state.cameraMode,
+      camera,
+      label: document.getElementById('btnCamera').textContent,
+      bounds: info.bounds
+    };
+  });
+  assert.equal(fit.mode, 'fit');
+  assert.equal(fit.label, 'Fit');
+  assert.equal(fit.camera.mode, 'fit');
+  assert.ok(fit.camera.visibleW >= fit.bounds.maxX - fit.bounds.minX);
+  assert.ok(fit.camera.visibleH >= fit.bounds.maxY - fit.bounds.minY);
+  await page.screenshot({ path: path.join(ARTIFACTS, 'e2e-grand-fit.png') });
+
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('track selector switches layouts and resets the run', { timeout: 120000 }, async () => {
+  const { page, errors } = await openPage('?mode=headless&ui=1&brain=0');
+
+  await page.selectOption('#selTrack', 'narrows');
+  await page.waitForFunction(() => Racer.harness.track.id === 'narrows');
+  const narrows = await page.evaluate(() => {
+    const h = Racer.harness;
+    const info = h.getTrackInfo();
+    return {
+      id: info.id,
+      generation: h.state.gen,
+      cameraMode: h.state.cameraMode,
+      minWidth: info.minWidth,
+      bales: info.baleCount,
+      mapName: document.getElementById('mapName').textContent,
+      selected: document.getElementById('selTrack').value,
+      cameraLabel: document.getElementById('btnCamera').textContent,
+      warnings: Racer.harness.track.warnings.length
+    };
+  });
+  assert.equal(narrows.id, 'narrows');
+  assert.equal(narrows.generation, 0);
+  assert.equal(narrows.cameraMode, 'follow');
+  assert.ok(narrows.minWidth < 50);
+  assert.equal(narrows.bales, 2);
+  assert.equal(narrows.mapName, 'Narrows');
+  assert.equal(narrows.selected, 'narrows');
+  assert.equal(narrows.cameraLabel, 'Follow');
+  assert.equal(narrows.warnings, 0);
+
+  await page.keyboard.press('c');
+  await page.screenshot({ path: path.join(ARTIFACTS, 'e2e-narrows-fit.png') });
+
+  await page.selectOption('#selTrack', 'bale-run');
+  await page.waitForFunction(() => Racer.harness.track.id === 'bale-run');
+  const baleRun = await page.evaluate(() => {
+    const h = Racer.harness;
+    const info = h.getTrackInfo();
+    return {
+      id: info.id,
+      bales: info.baleCount,
+      cameraMode: h.state.cameraMode,
+      mapName: document.getElementById('mapName').textContent
+    };
+  });
+  assert.equal(baleRun.id, 'bale-run');
+  assert.ok(baleRun.bales >= 6);
+  assert.equal(baleRun.cameraMode, 'follow');
+  assert.equal(baleRun.mapName, 'Bale Run');
+
+  await page.selectOption('#selTrack', 'circuit');
+  await page.waitForFunction(() => Racer.harness.track.id === 'circuit');
+  const circuit = await page.evaluate(() => ({
+    cameraMode: Racer.harness.state.cameraMode,
+    cameraLabel: document.getElementById('btnCamera').textContent,
+    bales: Racer.harness.track.baleCount
+  }));
+  assert.equal(circuit.cameraMode, 'fit');
+  assert.equal(circuit.cameraLabel, 'Fit');
+  assert.equal(circuit.bales, 0);
+
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('rectangular bales render on the track', { timeout: 120000 }, async () => {
+  const { page, errors } = await openPage('?mode=headless&ui=1&brain=0&track=bale-run&camera=fit');
+  const sample = await page.evaluate(() => {
+    const h = Racer.harness;
+    h.startGeneration();
+    h.tick(120);
+    Racer.refreshView();
+    const camera = Racer.renderer.camera;
+    const bale = h.track.bales[0];
+    const canvas = document.getElementById('stage');
+    const dpr = canvas.width / canvas.clientWidth;
+    const ctx = canvas.getContext('2d');
+    const sx = Math.round((bale.x * camera.scale + camera.ox) * dpr);
+    const sy = Math.round((bale.y * camera.scale + camera.oy) * dpr);
+    let best = null;
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const pixel = ctx.getImageData(sx + dx, sy + dy, 1, 1).data;
+        const score = pixel[0] - pixel[2];
+        if (!best || score > best.score) {
+          best = { pixel: Array.from(pixel), score };
+        }
+      }
+    }
+    return {
+      bale: { x: bale.x, y: bale.y, length: bale.length, width: bale.width },
+      pixel: best.pixel,
+      screen: { x: sx, y: sy }
+    };
+  });
+
+  assert.ok(sample.pixel[0] > 100, `bale red ${sample.pixel[0]}`);
+  assert.ok(sample.pixel[0] > sample.pixel[2] + 40, `bale colors ${sample.pixel}`);
+  await page.screenshot({ path: path.join(ARTIFACTS, 'e2e-bale-run-fit.png') });
   assert.deepEqual(errors, []);
   await page.close();
 });

@@ -8,7 +8,8 @@
     const generation = options.generation || 0;
     const dt = config.sim.dt;
     const decisionEvery = Math.max(1, Math.floor(config.sim.decisionEvery || 1));
-    const maxSteps = options.maxSteps || Math.round(config.sim.maxSeconds / dt);
+    const maxSteps =
+      options.maxSteps || Math.round((track.maxSeconds || config.sim.maxSeconds) / dt);
     const sizes = Racer.nn.layerSizes(config);
     const inputSize = Racer.nn.inputSize(config);
 
@@ -25,6 +26,7 @@
     let done = false;
     let results = null;
     let bestIndex = 0;
+    let leaderIndex = 0;
     let aliveCount = cars.length;
     let finishedCount = 0;
 
@@ -32,16 +34,24 @@
       aliveCount = 0;
       finishedCount = 0;
       let bestProgress = -Infinity;
+      let bestAliveProgress = -Infinity;
       bestIndex = 0;
+      leaderIndex = -1;
       for (let i = 0; i < cars.length; i++) {
         const car = cars[i];
-        if (car.alive && !car.finished) aliveCount++;
+        const running = car.alive && !car.finished;
+        if (running) aliveCount++;
         if (car.laps >= 1) finishedCount++;
         if (car.maxProgress > bestProgress) {
           bestProgress = car.maxProgress;
           bestIndex = i;
         }
+        if (running && car.maxProgress > bestAliveProgress) {
+          bestAliveProgress = car.maxProgress;
+          leaderIndex = i;
+        }
       }
+      if (leaderIndex < 0) leaderIndex = bestIndex;
     }
 
     function tick(count) {
@@ -103,6 +113,9 @@
       },
       get bestIndex() {
         return bestIndex;
+      },
+      get leaderIndex() {
+        return leaderIndex;
       },
       get aliveCount() {
         return aliveCount;

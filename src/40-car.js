@@ -66,10 +66,11 @@
         car.y += Math.sin(car.heading) * car.speed * dt;
       }
 
-      const wall = track.wallDistanceSq(car.x, car.y, cc.radius);
-      if (wall < cc.radius * cc.radius) {
+      const hit = track.collisionAt(car.x, car.y, cc.radius);
+      if (hit) {
         car.alive = false;
-        car.reason = 'wall';
+        car.reason = hit.type;
+        car.hitBale = hit.baleIndex;
         car.speed = 0;
         return;
       }

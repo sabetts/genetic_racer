@@ -10,6 +10,10 @@
     asphaltEdge: '#343d47',
     curbLight: '#d7dde6',
     curbDark: '#d24b3f',
+    bale: '#c9a64e',
+    baleEdge: '#7d6428',
+    baleBand: '#8c7334',
+    baleShadow: 'rgba(0, 0, 0, 0.28)',
     centerline: 'rgba(233, 240, 248, 0.22)',
     best: '#ffd34d',
     hud: 'rgba(232, 238, 245, 0.85)',
@@ -21,7 +25,17 @@
     let dpr = 1;
     let cssWidth = 0;
     let cssHeight = 0;
-    let camera = { scale: 1, ox: 0, oy: 0 };
+    let camera = {
+      scale: 1,
+      ox: 0,
+      oy: 0,
+      centerX: 0,
+      centerY: 0,
+      visibleW: 0,
+      visibleH: 0,
+      mode: 'fit',
+      initialized: false
+    };
     let lastStats = { carsDrawn: 0, width: 0, height: 0, scale: 1 };
 
     function resize() {
@@ -44,6 +58,64 @@
       camera.scale = scale;
       camera.ox = (cssWidth - bw * scale) / 2 - bounds.minX * scale;
       camera.oy = (cssHeight - bh * scale) / 2 - bounds.minY * scale;
+      camera.centerX = (bounds.minX + bounds.maxX) / 2;
+      camera.centerY = (bounds.minY + bounds.maxY) / 2;
+      camera.visibleW = cssWidth / scale;
+      camera.visibleH = cssHeight / scale;
+      camera.mode = 'fit';
+      camera.initialized = true;
+    }
+
+    function setCamera(track, state) {
+      const mode = state.cameraMode || track.camera || 'fit';
+      if (mode === 'fit') {
+        fitCamera(track);
+        return;
+      }
+
+      const leaderIndex =
+        state.leaderIndex != null && state.leaderIndex >= 0
+          ? state.leaderIndex
+          : state.bestIndex;
+      const car = state.cars && leaderIndex >= 0 ? state.cars[leaderIndex] : null;
+      if (!car) {
+        if (!camera.initialized || camera.mode !== 'follow') {
+          const span = track.cameraSpan || 700;
+          const scale = Math.min(cssWidth, cssHeight) / span;
+          const look = config.render.cameraLookAhead;
+          const tx = track.startX + Math.cos(track.startHeading) * look;
+          const ty = track.startY + Math.sin(track.startHeading) * look;
+          camera.scale = scale;
+          camera.ox = cssWidth / 2 - tx * scale;
+          camera.oy = cssHeight / 2 - ty * scale;
+          camera.centerX = tx;
+          camera.centerY = ty;
+          camera.visibleW = cssWidth / scale;
+          camera.visibleH = cssHeight / scale;
+          camera.mode = 'follow';
+          camera.initialized = true;
+        }
+        return;
+      }
+
+      const span = track.cameraSpan || 700;
+      const scale = Math.min(cssWidth, cssHeight) / span;
+      const look = config.render.cameraLookAhead * 0.55 + car.speed * 0.28;
+      const tx = car.x + Math.cos(car.heading) * look;
+      const ty = car.y + Math.sin(car.heading) * look;
+      camera.scale = scale;
+      camera.ox = cssWidth / 2 - tx * scale;
+      camera.oy = cssHeight / 2 - ty * scale;
+      camera.centerX = tx;
+      camera.centerY = ty;
+      camera.visibleW = cssWidth / scale;
+      camera.visibleH = cssHeight / scale;
+      camera.mode = 'follow';
+      camera.initialized = true;
+    }
+
+    function resetCamera() {
+      camera.initialized = false;
     }
 
     function worldPath(loop) {
@@ -115,6 +187,7 @@
       ctx.restore();
 
       drawStartLine(track);
+      drawBales(track);
     }
 
     function drawStartLine(track) {
@@ -125,7 +198,7 @@
       const ny = track.normalY[i];
       const tx = track.tangentX[i];
       const ty = track.tangentY[i];
-      const half = track.halfWidth;
+      const half = track.halfWidths ? track.halfWidths[i] : track.halfWidth;
       const blocks = 10;
       const blockLen = 7;
       const blockWidth = (half * 2) / blocks;
@@ -138,6 +211,64 @@
         ctx.fillRect(-blockLen / 2, offset - blockWidth / 2, blockLen, blockWidth);
       }
       ctx.restore();
+    }
+
+    function roundedRectPath(x, y, w, h, radius) {
+      const r = Math.min(radius, w / 2, h / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + w - r, y);
+      ctx.arcTo(x + w, y, x + w, y + r, r);
+      ctx.lineTo(x + w, y + h - r);
+      ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+      ctx.lineTo(x + r, y + h);
+      ctx.arcTo(x, y + h, x, y + h - r, r);
+      ctx.lineTo(x, y + r);
+      ctx.arcTo(x, y, x + r, y, r);
+      ctx.closePath();
+    }
+
+    function drawBales(track) {
+      if (!track.bales || !track.bales.length) return;
+      for (const bale of track.bales) {
+        ctx.save();
+        ctx.translate(bale.x, bale.y);
+        ctx.rotate(bale.angle);
+        const x = -bale.length / 2;
+        const y = -bale.width / 2;
+
+        roundedRectPath(x + 3, y + 3, bale.length, bale.width, 3);
+        ctx.fillStyle = COLORS.baleShadow;
+        ctx.fill();
+
+        roundedRectPath(x, y, bale.length, bale.width, 3);
+        ctx.fillStyle = COLORS.bale;
+        ctx.fill();
+        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = COLORS.baleEdge;
+        ctx.stroke();
+
+        ctx.strokeStyle = COLORS.baleBand;
+        ctx.lineWidth = 1.2;
+        for (const fraction of [-1 / 6, 1 / 6]) {
+          const bandX = bale.length * fraction;
+          ctx.beginPath();
+          ctx.moveTo(bandX, -bale.width / 2 + 1);
+          ctx.lineTo(bandX, bale.width / 2 - 1);
+          ctx.stroke();
+        }
+
+        ctx.strokeStyle = 'rgba(125, 100, 40, 0.55)';
+        ctx.lineWidth = 0.8;
+        for (let i = -2; i <= 2; i++) {
+          const lineY = i * (bale.width / 6);
+          ctx.beginPath();
+          ctx.moveTo(-bale.length / 2 + 2, lineY);
+          ctx.lineTo(bale.length / 2 - 2, lineY + 1.5);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
     }
 
     function drawCar(car, isBest, index) {
@@ -226,22 +357,27 @@
       let carsDrawn = 0;
 
       if (track) {
-        fitCamera(track);
+        setCamera(track, state);
         ctx.save();
         ctx.translate(camera.ox, camera.oy);
         ctx.scale(camera.scale, camera.scale);
         drawTrack(track);
 
         if (state.cars) {
-          const bestIndex = state.bestIndex != null ? state.bestIndex : -1;
-          if (bestIndex >= 0 && state.cars[bestIndex]) {
-            drawSensors(state.cars[bestIndex], track);
+          const leaderIndex =
+            state.leaderIndex != null && state.leaderIndex >= 0
+              ? state.leaderIndex
+              : state.bestIndex != null
+                ? state.bestIndex
+                : -1;
+          if (leaderIndex >= 0 && state.cars[leaderIndex]) {
+            drawSensors(state.cars[leaderIndex], track);
           }
           for (let i = 0; i < state.cars.length; i++) {
             const car = state.cars[i];
             if (!car || car.hidden) continue;
-            if (state.onlyBest && i !== bestIndex) continue;
-            drawCar(car, i === bestIndex, i);
+            if (state.onlyBest && i !== leaderIndex) continue;
+            drawCar(car, i === leaderIndex, i);
             carsDrawn++;
           }
         }
@@ -256,7 +392,19 @@
       }
 
       drawHud(state || {});
-      lastStats = { carsDrawn, width: cssWidth, height: cssHeight, scale: camera.scale };
+      lastStats = {
+        carsDrawn,
+        width: cssWidth,
+        height: cssHeight,
+        scale: camera.scale,
+        camera: {
+          mode: camera.mode,
+          centerX: camera.centerX,
+          centerY: camera.centerY,
+          visibleW: camera.visibleW,
+          visibleH: camera.visibleH
+        }
+      };
       return lastStats;
     }
 
@@ -266,6 +414,7 @@
     return {
       draw,
       resize,
+      resetCamera,
       get stats() {
         return lastStats;
       },

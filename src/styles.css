@@ -160,6 +160,75 @@ button.active {
   }
 }
 
+#mapPanel {
+  left: 14px;
+  bottom: 74px;
+  width: 272px;
+  padding: 10px 12px 10px;
+}
+
+body:not(.map-open) #mapPanel {
+  display: none;
+}
+
+.map-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.map-head .hud-title {
+  margin-bottom: 0;
+}
+
+.map-name {
+  color: var(--accent-2);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#minimap {
+  display: block;
+  width: 100%;
+  aspect-ratio: 248 / 156;
+  margin-top: 6px;
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+
+.map-foot {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 2px;
+  color: rgba(143, 161, 179, 0.7);
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+select.select {
+  appearance: none;
+  border: 1px solid var(--line);
+  background: #1a2530;
+  color: var(--ink);
+  border-radius: 7px;
+  padding: 6px 24px 6px 9px;
+  font: inherit;
+  cursor: pointer;
+  max-width: 138px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 13px) 13px, calc(100% - 8px) 13px;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+
+select.select:focus {
+  outline: 1px solid rgba(255, 211, 77, 0.5);
+}
+
 #controls {
   left: 50%;
   bottom: 16px;
@@ -177,8 +246,8 @@ button {
   color: var(--ink);
   border-radius: 7px;
   padding: 6px 11px;
-  font: inherit;
-  cursor: pointer;
+  font: inherit;\n  cursor: pointer;
+  white-space: nowrap;
 }
 
 button:hover {
@@ -190,6 +259,7 @@ button:active {
 }
 
 .check {
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -217,6 +287,14 @@ body.ready #banner {
 
 body.headless .panel,
 body.headless #banner {
+  display: none;
+}
+
+body.headless.show-ui .panel {
+  display: block;
+}
+
+body.headless.show-ui #banner {
   display: none;
 }
 

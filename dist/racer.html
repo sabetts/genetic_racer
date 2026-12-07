@@ -167,6 +167,75 @@ button.active {
   }
 }
 
+#mapPanel {
+  left: 14px;
+  bottom: 74px;
+  width: 272px;
+  padding: 10px 12px 10px;
+}
+
+body:not(.map-open) #mapPanel {
+  display: none;
+}
+
+.map-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.map-head .hud-title {
+  margin-bottom: 0;
+}
+
+.map-name {
+  color: var(--accent-2);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#minimap {
+  display: block;
+  width: 100%;
+  aspect-ratio: 248 / 156;
+  margin-top: 6px;
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+
+.map-foot {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 2px;
+  color: rgba(143, 161, 179, 0.7);
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+select.select {
+  appearance: none;
+  border: 1px solid var(--line);
+  background: #1a2530;
+  color: var(--ink);
+  border-radius: 7px;
+  padding: 6px 24px 6px 9px;
+  font: inherit;
+  cursor: pointer;
+  max-width: 138px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 13px) 13px, calc(100% - 8px) 13px;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+
+select.select:focus {
+  outline: 1px solid rgba(255, 211, 77, 0.5);
+}
+
 #controls {
   left: 50%;
   bottom: 16px;
@@ -184,8 +253,8 @@ button {
   color: var(--ink);
   border-radius: 7px;
   padding: 6px 11px;
-  font: inherit;
-  cursor: pointer;
+  font: inherit;\n  cursor: pointer;
+  white-space: nowrap;
 }
 
 button:hover {
@@ -197,6 +266,7 @@ button:active {
 }
 
 .check {
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -224,6 +294,14 @@ body.ready #banner {
 
 body.headless .panel,
 body.headless #banner {
+  display: none;
+}
+
+body.headless.show-ui .panel {
+  display: block;
+}
+
+body.headless.show-ui #banner {
   display: none;
 }
 
@@ -255,17 +333,28 @@ body.headless.brain-open #brainPanel {
       <span class="hud-title">LEADER BRAIN</span>
       <span class="brain-tools">
         <span id="brainCar" class="brain-car">—</span>
-        <button id="btnBrainAuto" class="mini active" type="button" title="Toggle adaptive gain and live edge signals">AUTO</button>
+        <button id="btnBrainAuto" class="mini" type="button" title="Toggle adaptive gain and live edge signals">FIXED</button>
       </span>
     </div>
     <div id="brainMeta" class="brain-meta">waiting for a leader</div>
     <canvas id="brainCanvas"></canvas>
-    <div class="brain-foot"><span id="brainLegendLeft">node = activation · auto-gain</span><span id="brainLegendRight">edge = weight · color = live signal</span></div>
+    <div class="brain-foot"><span id="brainLegendLeft">node = activation · fixed scale</span><span id="brainLegendRight">edge = weight · static</span></div>
+  </div>
+
+  <div id="mapPanel" class="panel">
+    <div class="map-head">
+      <span class="hud-title">TRACK</span>
+      <span id="mapName" class="map-name">Circuit</span>
+    </div>
+    <canvas id="minimap"></canvas>
+    <div class="map-foot"><span id="mapMode">FIT</span><span id="mapCars">0 cars</span></div>
   </div>
 
   <div id="controls" class="panel">
+    <select id="selTrack" class="select" title="Select track"></select>
     <button id="btnPause" type="button">Pause</button>
     <button id="btnSpeed" type="button">1×</button>
+    <button id="btnCamera" type="button">Fit</button>
     <button id="btnRestart" type="button">Restart</button>
     <button id="btnSave" type="button">Save best</button>
     <button id="btnBrain" type="button">Network</button>
@@ -289,29 +378,10 @@ body.headless.brain-open #brainPanel {
     },
 
     track: {
-      width: 100,
+      defaultId: 'circuit',
       samplesPerSegment: 14,
-      startControlIndex: 0,
-      controlPoints: [
-        [640, 80],
-        [810, 100],
-        [960, 180],
-        [1050, 310],
-        [1050, 460],
-        [950, 570],
-        [810, 630],
-        [680, 625],
-        [560, 595],
-        [440, 615],
-        [310, 625],
-        [190, 520],
-        [170, 380],
-        [250, 250],
-        [390, 170],
-        [530, 120]
-      ]
+      startControlIndex: 0
     },
-
     sensors: {
       anglesDeg: [-70, -40, -15, 0, 15, 40, 70],
       range: 180
@@ -351,8 +421,145 @@ body.headless.brain-open #brainPanel {
     render: {
       logicalWidth: 1280,
       logicalHeight: 800,
-      padding: 52
+      padding: 52,
+      cameraLookAhead: 90,
+      minimapWidth: 248,
+      minimapHeight: 156
     }
+  };
+})(typeof globalThis !== 'undefined' ? (globalThis.Racer = globalThis.Racer || {}) : this);
+</script>
+<script>
+/* ---- 05-tracks.js ---- */
+(function (Racer) {
+  'use strict';
+
+  const TAU = Math.PI * 2;
+
+  function loopPoints(cx, cy, rx, ry, count, harmonics) {
+    const points = [];
+    for (let i = 0; i < count; i++) {
+      const angle = (i / count) * TAU;
+      let radius = 1;
+      for (const term of harmonics) {
+        radius += term.amp * Math.sin(term.freq * angle + (term.phase || 0));
+      }
+      points.push([
+        Math.round(cx + rx * radius * Math.cos(angle)),
+        Math.round(cy + ry * radius * Math.sin(angle))
+      ]);
+    }
+    return points;
+  }
+
+  const circuit = {
+    id: 'circuit',
+    name: 'Circuit',
+    camera: 'fit',
+    cameraSpan: 700,
+    maxSeconds: 22,
+    width: 100,
+    samplesPerSegment: 14,
+    controlPoints: [
+      [640, 80],
+      [810, 100],
+      [960, 180],
+      [1050, 310],
+      [1050, 460],
+      [950, 570],
+      [810, 630],
+      [680, 625],
+      [560, 595],
+      [440, 615],
+      [310, 625],
+      [190, 520],
+      [170, 380],
+      [250, 250],
+      [390, 170],
+      [530, 120]
+    ],
+    bales: []
+  };
+
+  const grandLoop = {
+    id: 'grand-loop',
+    name: 'Grand Loop',
+    camera: 'follow',
+    cameraSpan: 700,
+    maxSeconds: 30,
+    width: 124,
+    widths: [
+      128, 128, 120, 112, 104, 100, 104, 112,
+      120, 128, 132, 128, 120, 112, 104, 96,
+      92, 96, 104, 112, 120, 128, 132, 128
+    ],
+    samplesPerSegment: 16,
+    controlPoints: loopPoints(1600, 1050, 1450, 950, 24, [
+      { amp: 0.12, freq: 2, phase: 0.6 },
+      { amp: 0.07, freq: 3, phase: 2.1 },
+      { amp: 0.04, freq: 5, phase: 0.2 }
+    ]),
+    bales: []
+  };
+
+  const narrows = {
+    id: 'narrows',
+    name: 'Narrows',
+    camera: 'follow',
+    cameraSpan: 620,
+    maxSeconds: 28,
+    width: 112,
+    widths: [
+      112, 96, 72, 52, 46, 48, 64, 92,
+      112, 120, 104, 84, 60, 46, 44, 50,
+      70, 96, 114, 120, 104, 82, 60, 50
+    ],
+    samplesPerSegment: 16,
+    controlPoints: loopPoints(1450, 900, 1300, 850, 24, [
+      { amp: 0.15, freq: 2, phase: 1.1 },
+      { amp: 0.08, freq: 3, phase: 0.1 },
+      { amp: 0.04, freq: 5, phase: 2.2 }
+    ]),
+    bales: [
+      { t: 0.33, lateral: 0.42, length: 32, width: 19, angle: 0.12 },
+      { t: 0.71, lateral: -0.38, length: 30, width: 18, angle: -0.16 }
+    ]
+  };
+
+  const baleRun = {
+    id: 'bale-run',
+    name: 'Bale Run',
+    camera: 'follow',
+    cameraSpan: 680,
+    maxSeconds: 30,
+    width: 120,
+    widths: [
+      120, 116, 108, 100, 96, 102, 112, 122,
+      128, 124, 116, 108, 100, 94, 98, 108,
+      118, 126, 130, 126, 118, 110, 104, 100
+    ],
+    samplesPerSegment: 16,
+    controlPoints: loopPoints(1600, 1000, 1400, 900, 24, [
+      { amp: 0.13, freq: 2, phase: 2.4 },
+      { amp: 0.07, freq: 3, phase: 0.8 },
+      { amp: 0.05, freq: 4, phase: 1.7 }
+    ]),
+    bales: [
+      { t: 0.12, lateral: 0.42, length: 34, width: 20, angle: 0.18 },
+      { t: 0.25, lateral: -0.4, length: 32, width: 19, angle: -0.22 },
+      { t: 0.4, lateral: 0.35, length: 34, width: 20, angle: 0.1 },
+      { t: 0.54, lateral: -0.44, length: 32, width: 19, angle: -0.12 },
+      { t: 0.69, lateral: 0.32, length: 34, width: 20, angle: 0.2 },
+      { t: 0.84, lateral: -0.36, length: 32, width: 19, angle: -0.18 },
+      { t: 0.94, lateral: 0.3, length: 30, width: 18, angle: 0.08 }
+    ]
+  };
+
+  Racer.trackDefs = [circuit, grandLoop, narrows, baleRun];
+  Racer.defaultTrackId = 'circuit';
+
+  Racer.getTrackDef = function getTrackDef(id) {
+    return Racer.trackDefs.find((def) => def.id === id) || null;
   };
 })(typeof globalThis !== 'undefined' ? (globalThis.Racer = globalThis.Racer || {}) : this);
 </script>
@@ -437,6 +644,30 @@ body.headless.brain-open #brainPanel {
     return out;
   }
 
+  function sampleCatmullRomScalar(values, samplesPerSegment) {
+    const n = values.length;
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const p0 = values[(i - 1 + n) % n];
+      const p1 = values[i];
+      const p2 = values[(i + 1) % n];
+      const p3 = values[(i + 2) % n];
+      for (let s = 0; s < samplesPerSegment; s++) {
+        const t = s / samplesPerSegment;
+        const t2 = t * t;
+        const t3 = t2 * t;
+        out.push(
+          0.5 *
+            (2 * p1 +
+              (-p0 + p2) * t +
+              (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
+              (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
+        );
+      }
+    }
+    return out;
+  }
+
   function pointSegmentDistanceSq(px, py, x1, y1, x2, y2) {
     const dx = x2 - x1;
     const dy = y2 - y1;
@@ -484,6 +715,7 @@ body.headless.brain-open #brainPanel {
     hashSeed,
     gaussian,
     sampleCatmullRom,
+    sampleCatmullRomScalar,
     pointSegmentDistanceSq,
     raySegment,
     polygonArea
@@ -495,13 +727,27 @@ body.headless.brain-open #brainPanel {
 (function (Racer) {
   'use strict';
 
-  const { clamp, sampleCatmullRom, pointSegmentDistanceSq, raySegment } = Racer.math;
+  const {
+    clamp,
+    sampleCatmullRom,
+    sampleCatmullRomScalar,
+    pointSegmentDistanceSq,
+    raySegment,
+    polygonArea
+  } = Racer.math;
 
   const GRID_SIZE = 80;
+  const SEGMENT_WALL = 0;
+  const SEGMENT_BALE = 1;
 
-  function buildTrack(config) {
-    const tc = config.track;
-    const points = sampleCatmullRom(tc.controlPoints, tc.samplesPerSegment);
+  function buildTrack(def) {
+    if (!def || !def.controlPoints || def.controlPoints.length < 3) {
+      throw new Error('buildTrack requires a track definition with control points');
+    }
+
+    const samplesPerSegment = def.samplesPerSegment || 14;
+    const startIndex = def.startControlIndex || 0;
+    const points = sampleCatmullRom(def.controlPoints, samplesPerSegment);
     const count = points.length / 2;
 
     const cx = new Float64Array(count);
@@ -540,27 +786,149 @@ body.headless.brain-open #brainPanel {
       totalLength += len;
     }
 
-    const halfWidth = tc.width / 2;
+    const halfWidths = new Float64Array(count);
+    let minWidth = Infinity;
+    let maxWidth = 0;
+    if (def.widths && def.widths.length) {
+      if (def.widths.length !== def.controlPoints.length) {
+        throw new Error(`Track ${def.id}: widths length must match controlPoints`);
+      }
+      const sampled = sampleCatmullRomScalar(def.widths, samplesPerSegment);
+      const minFull = def.minWidth || 40;
+      const maxFull = def.maxWidth || 300;
+      for (let i = 0; i < count; i++) {
+        const full = clamp(sampled[i], minFull, maxFull);
+        halfWidths[i] = full / 2;
+        if (full < minWidth) minWidth = full;
+        if (full > maxWidth) maxWidth = full;
+      }
+    } else {
+      const full = def.width || 100;
+      minWidth = full;
+      maxWidth = full;
+      halfWidths.fill(full / 2);
+    }
+
     const left = new Float64Array(count * 2);
     const right = new Float64Array(count * 2);
     for (let i = 0; i < count; i++) {
-      left[i * 2] = cx[i] + normalX[i] * halfWidth;
-      left[i * 2 + 1] = cy[i] + normalY[i] * halfWidth;
-      right[i * 2] = cx[i] - normalX[i] * halfWidth;
-      right[i * 2 + 1] = cy[i] - normalY[i] * halfWidth;
+      const half = halfWidths[i];
+      left[i * 2] = cx[i] + normalX[i] * half;
+      left[i * 2 + 1] = cy[i] + normalY[i] * half;
+      right[i * 2] = cx[i] - normalX[i] * half;
+      right[i * 2 + 1] = cy[i] - normalY[i] * half;
     }
 
-    const wallLoops = [
-      loopFromFlat(left, count),
-      loopFromFlat(right, count)
-    ];
+    const wallLoops = [loopFromFlat(left, count), loopFromFlat(right, count)];
 
-    const segments = [];
-    const segCount = count * 2;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const loop of wallLoops) {
+      for (const [x, y] of loop) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+    const bounds = { minX, minY, maxX, maxY };
+
+    function nearestGlobal(px, py) {
+      let bestIndex = 0;
+      let bestDistSq = Infinity;
+      for (let i = 0; i < count; i++) {
+        const dx = px - cx[i];
+        const dy = py - cy[i];
+        const d = dx * dx + dy * dy;
+        if (d < bestDistSq) {
+          bestDistSq = d;
+          bestIndex = i;
+        }
+      }
+      return { index: bestIndex, dist: Math.sqrt(bestDistSq) };
+    }
+
+    function pointAtProgress(fraction) {
+      const target = clamp(fraction, 0, 0.999999) * totalLength;
+      let index = 0;
+      while (index + 1 < count && cumulative[index + 1] <= target) index++;
+      const t =
+        segLength[index] > 1e-9
+          ? clamp((target - cumulative[index]) / segLength[index], 0, 1)
+          : 0;
+      const next = (index + 1) % count;
+      return {
+        index,
+        t,
+        x: cx[index] + (cx[next] - cx[index]) * t,
+        y: cy[index] + (cy[next] - cy[index]) * t,
+        tangentX: tangentX[index],
+        tangentY: tangentY[index],
+        normalX: normalX[index],
+        normalY: normalY[index],
+        halfWidth: halfWidths[index] + (halfWidths[next] - halfWidths[index]) * t
+      };
+    }
+
+    const warnings = [];
+    const bales = (def.bales || []).map((definition, baleIndex) => {
+      const at = pointAtProgress(definition.t);
+      const lateral = clamp(definition.lateral || 0, -0.95, 0.95);
+      const angle = Math.atan2(at.tangentY, at.tangentX) + (definition.angle || 0);
+      const alongX = Math.cos(angle);
+      const alongY = Math.sin(angle);
+      const acrossX = -alongY;
+      const acrossY = alongX;
+      const length = definition.length || 30;
+      const width = definition.width || 18;
+      const x = at.x + at.normalX * lateral * at.halfWidth;
+      const y = at.y + at.normalY * lateral * at.halfWidth;
+      const halfLength = length / 2;
+      const halfBaleWidth = width / 2;
+      const corners = [
+        [x + alongX * halfLength + acrossX * halfBaleWidth, y + alongY * halfLength + acrossY * halfBaleWidth],
+        [x - alongX * halfLength + acrossX * halfBaleWidth, y - alongY * halfLength + acrossY * halfBaleWidth],
+        [x - alongX * halfLength - acrossX * halfBaleWidth, y - alongY * halfLength - acrossY * halfBaleWidth],
+        [x + alongX * halfLength - acrossX * halfBaleWidth, y + alongY * halfLength - acrossY * halfBaleWidth]
+      ];
+
+      let inside = true;
+      for (const corner of corners) {
+        const near = nearestGlobal(corner[0], corner[1]);
+        if (near.dist > halfWidths[near.index] - 1) {
+          inside = false;
+          break;
+        }
+      }
+      if (!inside) {
+        warnings.push(`Track ${def.id}: bale ${baleIndex} extends outside the track`);
+      }
+
+      return {
+        index: baleIndex,
+        x,
+        y,
+        angle,
+        length,
+        width,
+        corners,
+        t: definition.t,
+        lateral
+      };
+    });
+
+    const wallSegCount = count * 2;
+    const baleSegCount = bales.length * 4;
+    const segCount = wallSegCount + baleSegCount;
     const sx1 = new Float64Array(segCount);
     const sy1 = new Float64Array(segCount);
     const sx2 = new Float64Array(segCount);
     const sy2 = new Float64Array(segCount);
+    const segType = new Uint8Array(segCount);
+    const segBale = new Int16Array(segCount);
+    segBale.fill(-1);
 
     let segIndex = 0;
     for (const loop of wallLoops) {
@@ -570,19 +938,22 @@ body.headless.brain-open #brainPanel {
         sy1[segIndex] = loop[i][1];
         sx2[segIndex] = loop[j][0];
         sy2[segIndex] = loop[j][1];
+        segType[segIndex] = SEGMENT_WALL;
         segIndex++;
       }
     }
-
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    for (let i = 0; i < count; i++) {
-      minX = Math.min(minX, left[i * 2], right[i * 2]);
-      maxX = Math.max(maxX, left[i * 2], right[i * 2]);
-      minY = Math.min(minY, left[i * 2 + 1], right[i * 2 + 1]);
-      maxY = Math.max(maxY, left[i * 2 + 1], right[i * 2 + 1]);
+    for (const bale of bales) {
+      for (let edge = 0; edge < 4; edge++) {
+        const a = bale.corners[edge];
+        const b = bale.corners[(edge + 1) % 4];
+        sx1[segIndex] = a[0];
+        sy1[segIndex] = a[1];
+        sx2[segIndex] = b[0];
+        sy2[segIndex] = b[1];
+        segType[segIndex] = SEGMENT_BALE;
+        segBale[segIndex] = bale.index;
+        segIndex++;
+      }
     }
 
     const grid = new Map();
@@ -616,10 +987,13 @@ body.headless.brain-open #brainPanel {
     const stamps = new Int32Array(segCount);
     let stamp = 0;
 
-    const startIndex = 0;
-
     const track = {
-      config,
+      id: def.id || 'track',
+      name: def.name || def.id || 'Track',
+      camera: def.camera || 'fit',
+      cameraSpan: def.cameraSpan || 700,
+      maxSeconds: def.maxSeconds || null,
+      samplesPerSegment,
       count,
       cx,
       cy,
@@ -630,17 +1004,30 @@ body.headless.brain-open #brainPanel {
       segLength,
       cumulative,
       totalLength,
-      halfWidth,
+      halfWidths,
+      halfWidth: maxWidth / 2,
+      minWidth,
+      maxWidth,
       left,
       right,
       wallLoops,
-      outerLoop: Math.abs(Racer.math.polygonArea(wallLoops[0])) > Math.abs(Racer.math.polygonArea(wallLoops[1])) ? wallLoops[0] : wallLoops[1],
-      innerLoop: Math.abs(Racer.math.polygonArea(wallLoops[0])) > Math.abs(Racer.math.polygonArea(wallLoops[1])) ? wallLoops[1] : wallLoops[0],
-      bounds: { minX, minY, maxX, maxY },
+      outerLoop:
+        Math.abs(polygonArea(wallLoops[0])) > Math.abs(polygonArea(wallLoops[1]))
+          ? wallLoops[0]
+          : wallLoops[1],
+      innerLoop:
+        Math.abs(polygonArea(wallLoops[0])) > Math.abs(polygonArea(wallLoops[1]))
+          ? wallLoops[1]
+          : wallLoops[0],
+      bounds,
       startIndex,
       startX: cx[startIndex],
       startY: cy[startIndex],
       startHeading: Math.atan2(tangentY[startIndex], tangentX[startIndex]),
+      bales,
+      baleCount: bales.length,
+      warnings,
+      pointAtProgress,
 
       nearest(px, py, hint) {
         let bestIndex = 0;
@@ -673,8 +1060,7 @@ body.headless.brain-open #brainPanel {
         const i = bestIndex;
         const prev = (i - 1 + count) % count;
         let progress = cumulative[i];
-        let lateral =
-          (px - cx[i]) * normalX[i] + (py - cy[i]) * normalY[i];
+        let lateral = (px - cx[i]) * normalX[i] + (py - cy[i]) * normalY[i];
         let refinedDistSq = bestDistSq;
 
         const j = (i + 1) % count;
@@ -731,6 +1117,7 @@ body.headless.brain-open #brainPanel {
           dist: Math.sqrt(refinedDistSq),
           progress,
           lateral,
+          halfWidth: halfWidths[i],
           tangentAngle: Math.atan2(tangentY[i], tangentX[i])
         };
       },
@@ -776,6 +1163,48 @@ body.headless.brain-open #brainPanel {
         });
 
         return best;
+      },
+
+      collisionAt(px, py, radius) {
+        for (const bale of bales) {
+          const dx = px - bale.x;
+          const dy = py - bale.y;
+          const cos = Math.cos(bale.angle);
+          const sin = Math.sin(bale.angle);
+          const along = dx * cos + dy * sin;
+          const across = -dx * sin + dy * cos;
+          if (Math.abs(along) <= bale.length / 2 && Math.abs(across) <= bale.width / 2) {
+            return { type: 'bale', distSq: 0, baleIndex: bale.index };
+          }
+        }
+
+        let best = Infinity;
+        let bestSegment = -1;
+        const r = radius + 1;
+        stamp++;
+        const current = stamp;
+
+        gridRange(px - r, py - r, px + r, py + r, (key) => {
+          const bucket = grid.get(key);
+          if (!bucket) return;
+          for (let b = 0; b < bucket.length; b++) {
+            const s = bucket[b];
+            if (stamps[s] === current) continue;
+            stamps[s] = current;
+            const d = pointSegmentDistanceSq(px, py, sx1[s], sy1[s], sx2[s], sy2[s]);
+            if (d < best) {
+              best = d;
+              bestSegment = s;
+            }
+          }
+        });
+
+        if (best > radius * radius) return null;
+        return {
+          type: segType[bestSegment] === SEGMENT_BALE ? 'bale' : 'wall',
+          distSq: best,
+          baleIndex: segBale[bestSegment]
+        };
       }
     };
 
@@ -899,7 +1328,11 @@ body.headless.brain-open #brainPanel {
     out[n] = clamp(car.speed / config.car.maxSpeed, 0, 1.2);
     out[n + 1] = Math.sin(err);
     out[n + 2] = Math.cos(err);
-    out[n + 3] = clamp(car.lateral / track.halfWidth, -1, 1);
+    out[n + 3] = clamp(
+      car.lateral / (track.halfWidths ? track.halfWidths[car.lastIndex] : track.halfWidth),
+      -1,
+      1
+    );
     out[n + 4] = clamp(car.steer / config.car.maxSteer, -1, 1);
     return out;
   }
@@ -996,10 +1429,11 @@ body.headless.brain-open #brainPanel {
         car.y += Math.sin(car.heading) * car.speed * dt;
       }
 
-      const wall = track.wallDistanceSq(car.x, car.y, cc.radius);
-      if (wall < cc.radius * cc.radius) {
+      const hit = track.collisionAt(car.x, car.y, cc.radius);
+      if (hit) {
         car.alive = false;
-        car.reason = 'wall';
+        car.reason = hit.type;
+        car.hitBale = hit.baleIndex;
         car.speed = 0;
         return;
       }
@@ -1242,7 +1676,8 @@ body.headless.brain-open #brainPanel {
     const generation = options.generation || 0;
     const dt = config.sim.dt;
     const decisionEvery = Math.max(1, Math.floor(config.sim.decisionEvery || 1));
-    const maxSteps = options.maxSteps || Math.round(config.sim.maxSeconds / dt);
+    const maxSteps =
+      options.maxSteps || Math.round((track.maxSeconds || config.sim.maxSeconds) / dt);
     const sizes = Racer.nn.layerSizes(config);
     const inputSize = Racer.nn.inputSize(config);
 
@@ -1259,6 +1694,7 @@ body.headless.brain-open #brainPanel {
     let done = false;
     let results = null;
     let bestIndex = 0;
+    let leaderIndex = 0;
     let aliveCount = cars.length;
     let finishedCount = 0;
 
@@ -1266,16 +1702,24 @@ body.headless.brain-open #brainPanel {
       aliveCount = 0;
       finishedCount = 0;
       let bestProgress = -Infinity;
+      let bestAliveProgress = -Infinity;
       bestIndex = 0;
+      leaderIndex = -1;
       for (let i = 0; i < cars.length; i++) {
         const car = cars[i];
-        if (car.alive && !car.finished) aliveCount++;
+        const running = car.alive && !car.finished;
+        if (running) aliveCount++;
         if (car.laps >= 1) finishedCount++;
         if (car.maxProgress > bestProgress) {
           bestProgress = car.maxProgress;
           bestIndex = i;
         }
+        if (running && car.maxProgress > bestAliveProgress) {
+          bestAliveProgress = car.maxProgress;
+          leaderIndex = i;
+        }
       }
+      if (leaderIndex < 0) leaderIndex = bestIndex;
     }
 
     function tick(count) {
@@ -1338,6 +1782,9 @@ body.headless.brain-open #brainPanel {
       get bestIndex() {
         return bestIndex;
       },
+      get leaderIndex() {
+        return leaderIndex;
+      },
       get aliveCount() {
         return aliveCount;
       },
@@ -1367,7 +1814,7 @@ body.headless.brain-open #brainPanel {
 
   function createHarness(options) {
     const config = options.config;
-    const track = options.track;
+    let track = options.track;
     const renderer = options.renderer;
     const dt = config.sim.dt;
     const decisionEvery = Math.max(1, Math.floor(config.sim.decisionEvery || 1));
@@ -1378,13 +1825,15 @@ body.headless.brain-open #brainPanel {
       gen: 0,
       alive: 0,
       bestIndex: -1,
+      leaderIndex: -1,
       bestFitness: 0,
       bestLaps: 0,
       everBest: 0,
       simTime: 0,
       stepCount: 0,
       mode: 'idle',
-      onlyBest: false
+      onlyBest: false,
+      cameraMode: options.cameraMode || (options.track && options.track.camera) || 'fit'
     };
 
     let renderEnabled = options.render !== false;
@@ -1437,6 +1886,7 @@ body.headless.brain-open #brainPanel {
       state.stepCount = episode.stepCount;
       state.alive = episode.aliveCount;
       state.bestIndex = episode.bestIndex;
+      state.leaderIndex = episode.leaderIndex;
       let best = -Infinity;
       for (let i = 0; i < episode.cars.length; i++) {
         const p = episode.cars[i].maxProgress;
@@ -1459,6 +1909,7 @@ body.headless.brain-open #brainPanel {
       state.gen = 0;
       state.alive = 0;
       state.bestIndex = -1;
+      state.leaderIndex = -1;
       state.bestFitness = 0;
       state.bestLaps = 0;
       state.everBest = 0;
@@ -1536,6 +1987,7 @@ body.headless.brain-open #brainPanel {
       const car = state.cars[0];
       if (car) {
         state.bestIndex = 0;
+        state.leaderIndex = 0;
         state.bestFitness = car.maxProgress;
         state.bestLaps = car.laps || 0;
         state.everBest = Math.max(state.everBest, car.maxProgress);
@@ -1598,6 +2050,9 @@ body.headless.brain-open #brainPanel {
         track,
         cars: state.cars,
         bestIndex: state.bestIndex,
+        leaderIndex: state.leaderIndex,
+        cameraMode: state.cameraMode,
+        trackName: track.name,
         gen: state.mode === 'evolve' ? state.gen : null,
         alive: state.alive,
         bestFitness: state.bestFitness,
@@ -1621,6 +2076,39 @@ body.headless.brain-open #brainPanel {
       autoNext = !!enabled;
     }
 
+    function setCameraMode(mode) {
+      if (mode !== 'fit' && mode !== 'follow') return;
+      state.cameraMode = mode;
+      render();
+    }
+
+    function setTrackById(id, options2) {
+      const def = Racer.getTrackDef(id);
+      if (!def) throw new Error(`Unknown track: ${id}`);
+      track = Racer.buildTrack(def);
+      Racer.track = track;
+      state.track = track;
+      state.cameraMode = (options2 && options2.cameraMode) || track.camera || 'fit';
+      lastBrain = null;
+      lastBrainKey = '';
+      if (renderer && renderer.resetCamera) renderer.resetCamera();
+      resetEvolution(options2 && options2.seed != null ? options2.seed : undefined);
+      return getTrackInfo();
+    }
+
+    function getTracks() {
+      return Racer.trackDefs.map((def) => ({
+        id: def.id,
+        name: def.name,
+        camera: def.camera || 'fit',
+        cameraSpan: def.cameraSpan || 700,
+        maxSeconds: def.maxSeconds || config.sim.maxSeconds,
+        width: def.width,
+        widths: def.widths ? def.widths.slice() : null,
+        baleCount: def.bales ? def.bales.length : 0
+      }));
+    }
+
     function setInput(input) {
       manualInput = {
         steer: clamp(input.steer || 0, -1, 1),
@@ -1642,6 +2130,7 @@ body.headless.brain-open #brainPanel {
         alive: car.alive,
         finished: !!car.finished,
         reason: car.reason,
+        hitBale: car.hitBale,
         progress: car.progress,
         maxProgress: car.maxProgress,
         lateral: car.lateral,
@@ -1661,7 +2150,14 @@ body.headless.brain-open #brainPanel {
       return {
         mode: state.mode,
         generation: state.gen,
+        trackId: track.id,
+        trackName: track.name,
         alive: state.alive,
+        leaderIndex: state.leaderIndex,
+        cameraMode: state.cameraMode,
+        baleCount: track.baleCount,
+        minWidth: track.minWidth,
+        maxWidth: track.maxWidth,
         bestFitness: state.bestFitness,
         bestLaps: state.bestLaps,
         everBest: stats ? stats.bestEverFitness : state.everBest,
@@ -1697,14 +2193,14 @@ body.headless.brain-open #brainPanel {
     }
 
     function getLeaderBrain() {
-      const car = state.bestIndex >= 0 ? state.cars[state.bestIndex] : null;
+      const car = state.leaderIndex >= 0 ? state.cars[state.leaderIndex] : null;
       if (!episode || !car || !car.net || !car.inputs) {
         if (lastBrain) lastBrain.stale = true;
         return lastBrain;
       }
 
       const decisionStep = Math.floor(state.stepCount / decisionEvery);
-      const key = `${state.gen}:${state.bestIndex}:${decisionStep}`;
+      const key = `${state.gen}:${state.leaderIndex}:${decisionStep}`;
       if (lastBrain && key === lastBrainKey) return lastBrain;
 
       const sizes = Racer.nn.layerSizes(config);
@@ -1725,7 +2221,7 @@ body.headless.brain-open #brainPanel {
       const actions = Racer.nn.actionsFromOutput(rawOutputs);
 
       lastBrain = {
-        index: state.bestIndex,
+        index: state.leaderIndex,
         generation: state.gen,
         step: state.stepCount,
         decisionStep,
@@ -1751,9 +2247,25 @@ body.headless.brain-open #brainPanel {
 
     function getTrackInfo() {
       return {
+        id: track.id,
+        name: track.name,
+        camera: track.camera,
+        cameraSpan: track.cameraSpan,
+        maxSeconds: track.maxSeconds,
         count: track.count,
         totalLength: track.totalLength,
         halfWidth: track.halfWidth,
+        minWidth: track.minWidth,
+        maxWidth: track.maxWidth,
+        baleCount: track.baleCount,
+        bales: track.bales.map((bale) => ({
+          index: bale.index,
+          x: bale.x,
+          y: bale.y,
+          angle: bale.angle,
+          length: bale.length,
+          width: bale.width
+        })),
         bounds: track.bounds,
         start: { x: track.startX, y: track.startY, heading: track.startHeading },
         centerline: Array.from({ length: track.count }, (_, i) => [track.cx[i], track.cy[i]])
@@ -1769,7 +2281,12 @@ body.headless.brain-open #brainPanel {
     return {
       state,
       config,
-      track,
+      get track() {
+        return track;
+      },
+      get cameraMode() {
+        return state.cameraMode;
+      },
       resetEvolution,
       startGeneration,
       completeActive,
@@ -1781,6 +2298,9 @@ body.headless.brain-open #brainPanel {
       setRenderEnabled,
       setAutoNext,
       setOnlyBest,
+      setCameraMode,
+      setTrackById,
+      getTracks,
       setInput,
       getCars,
       getStats,
@@ -1818,6 +2338,10 @@ body.headless.brain-open #brainPanel {
     asphaltEdge: '#343d47',
     curbLight: '#d7dde6',
     curbDark: '#d24b3f',
+    bale: '#c9a64e',
+    baleEdge: '#7d6428',
+    baleBand: '#8c7334',
+    baleShadow: 'rgba(0, 0, 0, 0.28)',
     centerline: 'rgba(233, 240, 248, 0.22)',
     best: '#ffd34d',
     hud: 'rgba(232, 238, 245, 0.85)',
@@ -1829,7 +2353,17 @@ body.headless.brain-open #brainPanel {
     let dpr = 1;
     let cssWidth = 0;
     let cssHeight = 0;
-    let camera = { scale: 1, ox: 0, oy: 0 };
+    let camera = {
+      scale: 1,
+      ox: 0,
+      oy: 0,
+      centerX: 0,
+      centerY: 0,
+      visibleW: 0,
+      visibleH: 0,
+      mode: 'fit',
+      initialized: false
+    };
     let lastStats = { carsDrawn: 0, width: 0, height: 0, scale: 1 };
 
     function resize() {
@@ -1852,6 +2386,64 @@ body.headless.brain-open #brainPanel {
       camera.scale = scale;
       camera.ox = (cssWidth - bw * scale) / 2 - bounds.minX * scale;
       camera.oy = (cssHeight - bh * scale) / 2 - bounds.minY * scale;
+      camera.centerX = (bounds.minX + bounds.maxX) / 2;
+      camera.centerY = (bounds.minY + bounds.maxY) / 2;
+      camera.visibleW = cssWidth / scale;
+      camera.visibleH = cssHeight / scale;
+      camera.mode = 'fit';
+      camera.initialized = true;
+    }
+
+    function setCamera(track, state) {
+      const mode = state.cameraMode || track.camera || 'fit';
+      if (mode === 'fit') {
+        fitCamera(track);
+        return;
+      }
+
+      const leaderIndex =
+        state.leaderIndex != null && state.leaderIndex >= 0
+          ? state.leaderIndex
+          : state.bestIndex;
+      const car = state.cars && leaderIndex >= 0 ? state.cars[leaderIndex] : null;
+      if (!car) {
+        if (!camera.initialized || camera.mode !== 'follow') {
+          const span = track.cameraSpan || 700;
+          const scale = Math.min(cssWidth, cssHeight) / span;
+          const look = config.render.cameraLookAhead;
+          const tx = track.startX + Math.cos(track.startHeading) * look;
+          const ty = track.startY + Math.sin(track.startHeading) * look;
+          camera.scale = scale;
+          camera.ox = cssWidth / 2 - tx * scale;
+          camera.oy = cssHeight / 2 - ty * scale;
+          camera.centerX = tx;
+          camera.centerY = ty;
+          camera.visibleW = cssWidth / scale;
+          camera.visibleH = cssHeight / scale;
+          camera.mode = 'follow';
+          camera.initialized = true;
+        }
+        return;
+      }
+
+      const span = track.cameraSpan || 700;
+      const scale = Math.min(cssWidth, cssHeight) / span;
+      const look = config.render.cameraLookAhead * 0.55 + car.speed * 0.28;
+      const tx = car.x + Math.cos(car.heading) * look;
+      const ty = car.y + Math.sin(car.heading) * look;
+      camera.scale = scale;
+      camera.ox = cssWidth / 2 - tx * scale;
+      camera.oy = cssHeight / 2 - ty * scale;
+      camera.centerX = tx;
+      camera.centerY = ty;
+      camera.visibleW = cssWidth / scale;
+      camera.visibleH = cssHeight / scale;
+      camera.mode = 'follow';
+      camera.initialized = true;
+    }
+
+    function resetCamera() {
+      camera.initialized = false;
     }
 
     function worldPath(loop) {
@@ -1923,6 +2515,7 @@ body.headless.brain-open #brainPanel {
       ctx.restore();
 
       drawStartLine(track);
+      drawBales(track);
     }
 
     function drawStartLine(track) {
@@ -1933,7 +2526,7 @@ body.headless.brain-open #brainPanel {
       const ny = track.normalY[i];
       const tx = track.tangentX[i];
       const ty = track.tangentY[i];
-      const half = track.halfWidth;
+      const half = track.halfWidths ? track.halfWidths[i] : track.halfWidth;
       const blocks = 10;
       const blockLen = 7;
       const blockWidth = (half * 2) / blocks;
@@ -1946,6 +2539,64 @@ body.headless.brain-open #brainPanel {
         ctx.fillRect(-blockLen / 2, offset - blockWidth / 2, blockLen, blockWidth);
       }
       ctx.restore();
+    }
+
+    function roundedRectPath(x, y, w, h, radius) {
+      const r = Math.min(radius, w / 2, h / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + w - r, y);
+      ctx.arcTo(x + w, y, x + w, y + r, r);
+      ctx.lineTo(x + w, y + h - r);
+      ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+      ctx.lineTo(x + r, y + h);
+      ctx.arcTo(x, y + h, x, y + h - r, r);
+      ctx.lineTo(x, y + r);
+      ctx.arcTo(x, y, x + r, y, r);
+      ctx.closePath();
+    }
+
+    function drawBales(track) {
+      if (!track.bales || !track.bales.length) return;
+      for (const bale of track.bales) {
+        ctx.save();
+        ctx.translate(bale.x, bale.y);
+        ctx.rotate(bale.angle);
+        const x = -bale.length / 2;
+        const y = -bale.width / 2;
+
+        roundedRectPath(x + 3, y + 3, bale.length, bale.width, 3);
+        ctx.fillStyle = COLORS.baleShadow;
+        ctx.fill();
+
+        roundedRectPath(x, y, bale.length, bale.width, 3);
+        ctx.fillStyle = COLORS.bale;
+        ctx.fill();
+        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = COLORS.baleEdge;
+        ctx.stroke();
+
+        ctx.strokeStyle = COLORS.baleBand;
+        ctx.lineWidth = 1.2;
+        for (const fraction of [-1 / 6, 1 / 6]) {
+          const bandX = bale.length * fraction;
+          ctx.beginPath();
+          ctx.moveTo(bandX, -bale.width / 2 + 1);
+          ctx.lineTo(bandX, bale.width / 2 - 1);
+          ctx.stroke();
+        }
+
+        ctx.strokeStyle = 'rgba(125, 100, 40, 0.55)';
+        ctx.lineWidth = 0.8;
+        for (let i = -2; i <= 2; i++) {
+          const lineY = i * (bale.width / 6);
+          ctx.beginPath();
+          ctx.moveTo(-bale.length / 2 + 2, lineY);
+          ctx.lineTo(bale.length / 2 - 2, lineY + 1.5);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
     }
 
     function drawCar(car, isBest, index) {
@@ -2034,22 +2685,27 @@ body.headless.brain-open #brainPanel {
       let carsDrawn = 0;
 
       if (track) {
-        fitCamera(track);
+        setCamera(track, state);
         ctx.save();
         ctx.translate(camera.ox, camera.oy);
         ctx.scale(camera.scale, camera.scale);
         drawTrack(track);
 
         if (state.cars) {
-          const bestIndex = state.bestIndex != null ? state.bestIndex : -1;
-          if (bestIndex >= 0 && state.cars[bestIndex]) {
-            drawSensors(state.cars[bestIndex], track);
+          const leaderIndex =
+            state.leaderIndex != null && state.leaderIndex >= 0
+              ? state.leaderIndex
+              : state.bestIndex != null
+                ? state.bestIndex
+                : -1;
+          if (leaderIndex >= 0 && state.cars[leaderIndex]) {
+            drawSensors(state.cars[leaderIndex], track);
           }
           for (let i = 0; i < state.cars.length; i++) {
             const car = state.cars[i];
             if (!car || car.hidden) continue;
-            if (state.onlyBest && i !== bestIndex) continue;
-            drawCar(car, i === bestIndex, i);
+            if (state.onlyBest && i !== leaderIndex) continue;
+            drawCar(car, i === leaderIndex, i);
             carsDrawn++;
           }
         }
@@ -2064,7 +2720,19 @@ body.headless.brain-open #brainPanel {
       }
 
       drawHud(state || {});
-      lastStats = { carsDrawn, width: cssWidth, height: cssHeight, scale: camera.scale };
+      lastStats = {
+        carsDrawn,
+        width: cssWidth,
+        height: cssHeight,
+        scale: camera.scale,
+        camera: {
+          mode: camera.mode,
+          centerX: camera.centerX,
+          centerY: camera.centerY,
+          visibleW: camera.visibleW,
+          visibleH: camera.visibleH
+        }
+      };
       return lastStats;
     }
 
@@ -2074,6 +2742,7 @@ body.headless.brain-open #brainPanel {
     return {
       draw,
       resize,
+      resetCamera,
       get stats() {
         return lastStats;
       },
@@ -2134,7 +2803,7 @@ body.headless.brain-open #brainPanel {
     let stats = { nodes: 0, edges: 0, leader: null };
     let layerScales = [];
     let scaleLeaderKey = '';
-    let autoMode = true;
+    let autoMode = false;
 
     function ensureSize() {
       const nextDpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
@@ -2411,26 +3080,187 @@ body.headless.brain-open #brainPanel {
 })(typeof globalThis !== 'undefined' ? (globalThis.Racer = globalThis.Racer || {}) : this);
 </script>
 <script>
+/* ---- 84-minimap.js ---- */
+(function (Racer) {
+  'use strict';
+
+  const COLORS = {
+    asphalt: '#252c35',
+    inner: '#0b1117',
+    centerline: 'rgba(232, 238, 245, 0.16)',
+    bale: '#c9a64e',
+    car: 'rgba(180, 195, 210, 0.55)',
+    leader: '#ffd34d',
+    viewport: 'rgba(232, 238, 245, 0.35)'
+  };
+
+  function createMinimap(canvas, config) {
+    const ctx = canvas.getContext('2d');
+    let dpr = 1;
+    let width = 0;
+    let height = 0;
+    let stats = { cars: 0, leader: -1, width: 0, height: 0 };
+
+    function ensureSize() {
+      const nextDpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
+      const nextWidth = canvas.clientWidth || 0;
+      const nextHeight = canvas.clientHeight || 0;
+      if (nextWidth === width && nextHeight === height && nextDpr === dpr) return false;
+      width = nextWidth;
+      height = nextHeight;
+      dpr = nextDpr;
+      canvas.width = Math.max(1, Math.round(width * dpr));
+      canvas.height = Math.max(1, Math.round(height * dpr));
+      return true;
+    }
+
+    function loopPath(loop) {
+      ctx.beginPath();
+      ctx.moveTo(loop[0][0], loop[0][1]);
+      for (let i = 1; i < loop.length; i++) ctx.lineTo(loop[i][0], loop[i][1]);
+      ctx.closePath();
+    }
+
+    function draw(state) {
+      ensureSize();
+      if (width < 10 || height < 10) return;
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+      const track = state && state.track;
+      if (!track) {
+        stats = { cars: 0, leader: -1, width, height };
+        return;
+      }
+
+      const bounds = track.bounds;
+      const bw = bounds.maxX - bounds.minX;
+      const bh = bounds.maxY - bounds.minY;
+      const pad = 8;
+      const scale = Math.min((width - pad * 2) / bw, (height - pad * 2) / bh);
+      const ox = (width - bw * scale) / 2 - bounds.minX * scale;
+      const oy = (height - bh * scale) / 2 - bounds.minY * scale;
+
+      ctx.save();
+      ctx.translate(ox, oy);
+      ctx.scale(scale, scale);
+
+      loopPath(track.outerLoop);
+      ctx.fillStyle = COLORS.asphalt;
+      ctx.fill();
+
+      loopPath(track.innerLoop);
+      ctx.fillStyle = COLORS.inner;
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(track.cx[0], track.cy[0]);
+      for (let i = 1; i < track.count; i++) ctx.lineTo(track.cx[i], track.cy[i]);
+      ctx.closePath();
+      ctx.lineWidth = 1 / scale;
+      ctx.strokeStyle = COLORS.centerline;
+      ctx.stroke();
+
+      if (track.bales.length) {
+        ctx.fillStyle = COLORS.bale;
+        for (const bale of track.bales) {
+          ctx.beginPath();
+          ctx.moveTo(bale.corners[0][0], bale.corners[0][1]);
+          for (let i = 1; i < bale.corners.length; i++) {
+            ctx.lineTo(bale.corners[i][0], bale.corners[i][1]);
+          }
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+
+      const leaderIndex =
+        state.leaderIndex != null && state.leaderIndex >= 0
+          ? state.leaderIndex
+          : state.bestIndex != null
+            ? state.bestIndex
+            : -1;
+      let carsDrawn = 0;
+      if (state.cars) {
+        for (let i = 0; i < state.cars.length; i++) {
+          const car = state.cars[i];
+          if (!car || !car.alive) continue;
+          carsDrawn++;
+          const isLeader = i === leaderIndex;
+          ctx.beginPath();
+          ctx.arc(car.x, car.y, (isLeader ? 5 : 2.4) / scale, 0, Math.PI * 2);
+          ctx.fillStyle = isLeader ? COLORS.leader : COLORS.car;
+          ctx.fill();
+        }
+      }
+
+      const camera = state.camera;
+      if (camera && camera.mode === 'follow') {
+        const x0 = camera.centerX - camera.visibleW / 2;
+        const y0 = camera.centerY - camera.visibleH / 2;
+        ctx.lineWidth = 1.2 / scale;
+        ctx.strokeStyle = COLORS.viewport;
+        ctx.setLineDash([6 / scale, 5 / scale]);
+        ctx.strokeRect(x0, y0, camera.visibleW, camera.visibleH);
+        ctx.setLineDash([]);
+      }
+
+      ctx.restore();
+      stats = { cars: carsDrawn, leader: leaderIndex, width, height };
+    }
+
+    window.addEventListener('resize', () => ensureSize());
+
+    return {
+      draw,
+      get stats() {
+        return stats;
+      }
+    };
+  }
+
+  Racer.createMinimap = createMinimap;
+})(typeof globalThis !== 'undefined' ? (globalThis.Racer = globalThis.Racer || {}) : this);
+</script>
+<script>
 /* ---- 90-ui.js ---- */
 (function (Racer) {
   'use strict';
 
   const params = new URLSearchParams(window.location.search);
   const headless = params.get('mode') === 'headless';
+  const showUi = params.get('ui') === '1';
   if (headless) document.body.classList.add('headless');
+  if (showUi) document.body.classList.add('show-ui');
 
   const config = Racer.config;
   const canvas = document.getElementById('stage');
   const spark = document.getElementById('spark');
   const brainCanvas = document.getElementById('brainCanvas');
+  const minimapCanvas = document.getElementById('minimap');
+  const initialTrackDef =
+    Racer.getTrackDef(params.get('track')) ||
+    Racer.getTrackDef(config.track.defaultId) ||
+    Racer.trackDefs[0];
+  const initialCamera =
+    params.get('camera') === 'fit' || params.get('camera') === 'follow'
+      ? params.get('camera')
+      : initialTrackDef.camera;
   const renderer = Racer.createRenderer(canvas, config);
   const brainView = Racer.createNetView(brainCanvas, config);
-  const track = Racer.buildTrack(config);
-  const harness = Racer.createHarness({ config, track, renderer });
+  const minimap = Racer.createMinimap(minimapCanvas, config);
+  const track = Racer.buildTrack(initialTrackDef);
+  const harness = Racer.createHarness({
+    config,
+    track,
+    renderer,
+    cameraMode: initialCamera
+  });
 
   Racer.track = track;
   Racer.renderer = renderer;
   Racer.brainView = brainView;
+  Racer.minimap = minimap;
   Racer.harness = harness;
 
   const el = (id) => document.getElementById(id);
@@ -2442,14 +3272,19 @@ body.headless.brain-open #brainPanel {
     time: el('hudTime'),
     pause: el('btnPause'),
     speed: el('btnSpeed'),
+    camera: el('btnCamera'),
     restart: el('btnRestart'),
     save: el('btnSave'),
+    track: el('selTrack'),
     brain: el('btnBrain'),
     brainCar: el('brainCar'),
     brainMeta: el('brainMeta'),
     brainAuto: el('btnBrainAuto'),
     brainLegendLeft: el('brainLegendLeft'),
     brainLegendRight: el('brainLegendRight'),
+    mapName: el('mapName'),
+    mapMode: el('mapMode'),
+    mapCars: el('mapCars'),
     onlyBest: el('chkBest')
   };
 
@@ -2461,7 +3296,8 @@ body.headless.brain-open #brainPanel {
   let lastDom = 0;
   let accumulator = 0;
   let sparkKey = '';
-  let brainOpen = headless ? params.get('brain') === '1' : true;
+  let brainOpen = headless ? params.get('brain') === '1' || (showUi && params.get('brain') !== '0') : true;
+  let mapOpen = true;
   let lastBrainMetaKey = '';
 
   function fmtDistance(px) {
@@ -2483,6 +3319,10 @@ body.headless.brain-open #brainPanel {
     ui.time.textContent = st.simTime.toFixed(1) + ' s';
     ui.pause.textContent = paused ? 'Resume' : 'Pause';
     ui.speed.textContent = `${speeds[speedIndex]}×`;
+    const follow = st.cameraMode === 'follow';
+    ui.camera.textContent = follow ? 'Follow' : 'Fit';
+    ui.camera.classList.toggle('active', follow);
+    ui.mapMode.textContent = follow ? 'FOLLOW' : 'FIT';
     drawSpark();
   }
 
@@ -2606,6 +3446,52 @@ body.headless.brain-open #brainPanel {
     drawBrain(true);
   }
 
+  function updateTrackUi() {
+    const current = harness.track;
+    ui.track.value = current.id;
+    ui.mapName.textContent = current.name;
+    const follow = harness.state.cameraMode === 'follow';
+    ui.camera.textContent = follow ? 'Follow' : 'Fit';
+    ui.camera.classList.toggle('active', follow);
+  }
+
+  function drawMap(force) {
+    if (!mapOpen) return;
+    const st = harness.state;
+    minimap.draw({
+      track: harness.track,
+      cars: st.cars,
+      leaderIndex: st.leaderIndex,
+      bestIndex: st.bestIndex,
+      camera: renderer.camera
+    });
+    ui.mapMode.textContent = st.cameraMode === 'follow' ? 'FOLLOW' : 'FIT';
+    ui.mapCars.textContent = `${minimap.stats.cars} cars`;
+    if (force) ui.mapName.textContent = harness.track.name;
+  }
+
+  function setMapOpen(value) {
+    mapOpen = !!value;
+    document.body.classList.toggle('map-open', mapOpen);
+    if (mapOpen) drawMap(true);
+  }
+
+  function applyTrack(id) {
+    if (!id || id === harness.track.id) return;
+    harness.setTrackById(id, { seed: restartSeed });
+    Racer.track = harness.track;
+    sparkKey = '';
+    lastBrainMetaKey = '';
+    updateTrackUi();
+    refreshView();
+  }
+
+  function toggleCamera() {
+    harness.setCameraMode(harness.state.cameraMode === 'follow' ? 'fit' : 'follow');
+    updateTrackUi();
+    refreshView();
+  }
+
   function cycleSpeed(direction) {
     speedIndex = (speedIndex + (direction < 0 ? speeds.length - 1 : 1)) % speeds.length;
     updateDom();
@@ -2627,6 +3513,7 @@ body.headless.brain-open #brainPanel {
       version: 1,
       seed: restartSeed,
       generation: evolver && evolver.bestEverGeneration >= 0 ? evolver.bestEverGeneration : harness.state.gen,
+      trackId: harness.track.id,
       sizes: Racer.nn.layerSizes(config),
       sensors: config.sensors,
       genome
@@ -2653,6 +3540,8 @@ body.headless.brain-open #brainPanel {
   ui.save.addEventListener('click', saveBest);
   ui.brain.addEventListener('click', () => setBrainOpen(!brainOpen));
   ui.brainAuto.addEventListener('click', toggleAuto);
+  ui.camera.addEventListener('click', toggleCamera);
+  ui.track.addEventListener('change', (e) => applyTrack(e.target.value));
   ui.onlyBest.addEventListener('change', (e) => setOnlyBest(e.target.checked));
 
   window.addEventListener('keydown', (event) => {
@@ -2667,6 +3556,10 @@ body.headless.brain-open #brainPanel {
       cycleSpeed(-1);
     } else if (key === 'r' || key === 'R') {
       restart();
+    } else if (key === 'c' || key === 'C') {
+      toggleCamera();
+    } else if (key === 'm' || key === 'M') {
+      setMapOpen(!mapOpen);
     } else if (key === 'n' || key === 'N') {
       setBrainOpen(!brainOpen);
     } else if (key === 'a' || key === 'A') {
@@ -2694,6 +3587,7 @@ body.headless.brain-open #brainPanel {
 
     harness.render();
     drawBrain();
+    drawMap();
     if (now - lastDom > 100) {
       lastDom = now;
       updateDom();
@@ -2704,15 +3598,26 @@ body.headless.brain-open #brainPanel {
   function refreshView() {
     harness.render();
     drawBrain(true);
+    drawMap(true);
     updateDom();
   }
 
   Racer.refreshView = refreshView;
 
+  const trackOptions = harness.getTracks();
+  for (const option of trackOptions) {
+    const node = document.createElement('option');
+    node.value = option.id;
+    node.textContent = option.name;
+    ui.track.appendChild(node);
+  }
+
   harness.resetEvolution(config.seed);
   document.body.classList.add('ready');
   setBrainOpen(brainOpen);
+  setMapOpen(mapOpen);
   syncAutoUi();
+  updateTrackUi();
   refreshView();
   Racer.ready = true;
 

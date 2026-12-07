@@ -102,7 +102,11 @@
     out[n] = clamp(car.speed / config.car.maxSpeed, 0, 1.2);
     out[n + 1] = Math.sin(err);
     out[n + 2] = Math.cos(err);
-    out[n + 3] = clamp(car.lateral / track.halfWidth, -1, 1);
+    out[n + 3] = clamp(
+      car.lateral / (track.halfWidths ? track.halfWidths[car.lastIndex] : track.halfWidth),
+      -1,
+      1
+    );
     out[n + 4] = clamp(car.steer / config.car.maxSteer, -1, 1);
     return out;
   }

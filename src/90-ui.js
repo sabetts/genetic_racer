@@ -3,20 +3,38 @@
 
   const params = new URLSearchParams(window.location.search);
   const headless = params.get('mode') === 'headless';
+  const showUi = params.get('ui') === '1';
   if (headless) document.body.classList.add('headless');
+  if (showUi) document.body.classList.add('show-ui');
 
   const config = Racer.config;
   const canvas = document.getElementById('stage');
   const spark = document.getElementById('spark');
   const brainCanvas = document.getElementById('brainCanvas');
+  const minimapCanvas = document.getElementById('minimap');
+  const initialTrackDef =
+    Racer.getTrackDef(params.get('track')) ||
+    Racer.getTrackDef(config.track.defaultId) ||
+    Racer.trackDefs[0];
+  const initialCamera =
+    params.get('camera') === 'fit' || params.get('camera') === 'follow'
+      ? params.get('camera')
+      : initialTrackDef.camera;
   const renderer = Racer.createRenderer(canvas, config);
   const brainView = Racer.createNetView(brainCanvas, config);
-  const track = Racer.buildTrack(config);
-  const harness = Racer.createHarness({ config, track, renderer });
+  const minimap = Racer.createMinimap(minimapCanvas, config);
+  const track = Racer.buildTrack(initialTrackDef);
+  const harness = Racer.createHarness({
+    config,
+    track,
+    renderer,
+    cameraMode: initialCamera
+  });
 
   Racer.track = track;
   Racer.renderer = renderer;
   Racer.brainView = brainView;
+  Racer.minimap = minimap;
   Racer.harness = harness;
 
   const el = (id) => document.getElementById(id);
@@ -28,14 +46,19 @@
     time: el('hudTime'),
     pause: el('btnPause'),
     speed: el('btnSpeed'),
+    camera: el('btnCamera'),
     restart: el('btnRestart'),
     save: el('btnSave'),
+    track: el('selTrack'),
     brain: el('btnBrain'),
     brainCar: el('brainCar'),
     brainMeta: el('brainMeta'),
     brainAuto: el('btnBrainAuto'),
     brainLegendLeft: el('brainLegendLeft'),
     brainLegendRight: el('brainLegendRight'),
+    mapName: el('mapName'),
+    mapMode: el('mapMode'),
+    mapCars: el('mapCars'),
     onlyBest: el('chkBest')
   };
 
@@ -47,7 +70,8 @@
   let lastDom = 0;
   let accumulator = 0;
   let sparkKey = '';
-  let brainOpen = headless ? params.get('brain') === '1' : true;
+  let brainOpen = headless ? params.get('brain') === '1' || (showUi && params.get('brain') !== '0') : true;
+  let mapOpen = true;
   let lastBrainMetaKey = '';
 
   function fmtDistance(px) {
@@ -69,6 +93,10 @@
     ui.time.textContent = st.simTime.toFixed(1) + ' s';
     ui.pause.textContent = paused ? 'Resume' : 'Pause';
     ui.speed.textContent = `${speeds[speedIndex]}×`;
+    const follow = st.cameraMode === 'follow';
+    ui.camera.textContent = follow ? 'Follow' : 'Fit';
+    ui.camera.classList.toggle('active', follow);
+    ui.mapMode.textContent = follow ? 'FOLLOW' : 'FIT';
     drawSpark();
   }
 
@@ -192,6 +220,52 @@
     drawBrain(true);
   }
 
+  function updateTrackUi() {
+    const current = harness.track;
+    ui.track.value = current.id;
+    ui.mapName.textContent = current.name;
+    const follow = harness.state.cameraMode === 'follow';
+    ui.camera.textContent = follow ? 'Follow' : 'Fit';
+    ui.camera.classList.toggle('active', follow);
+  }
+
+  function drawMap(force) {
+    if (!mapOpen) return;
+    const st = harness.state;
+    minimap.draw({
+      track: harness.track,
+      cars: st.cars,
+      leaderIndex: st.leaderIndex,
+      bestIndex: st.bestIndex,
+      camera: renderer.camera
+    });
+    ui.mapMode.textContent = st.cameraMode === 'follow' ? 'FOLLOW' : 'FIT';
+    ui.mapCars.textContent = `${minimap.stats.cars} cars`;
+    if (force) ui.mapName.textContent = harness.track.name;
+  }
+
+  function setMapOpen(value) {
+    mapOpen = !!value;
+    document.body.classList.toggle('map-open', mapOpen);
+    if (mapOpen) drawMap(true);
+  }
+
+  function applyTrack(id) {
+    if (!id || id === harness.track.id) return;
+    harness.setTrackById(id, { seed: restartSeed });
+    Racer.track = harness.track;
+    sparkKey = '';
+    lastBrainMetaKey = '';
+    updateTrackUi();
+    refreshView();
+  }
+
+  function toggleCamera() {
+    harness.setCameraMode(harness.state.cameraMode === 'follow' ? 'fit' : 'follow');
+    updateTrackUi();
+    refreshView();
+  }
+
   function cycleSpeed(direction) {
     speedIndex = (speedIndex + (direction < 0 ? speeds.length - 1 : 1)) % speeds.length;
     updateDom();
@@ -213,6 +287,7 @@
       version: 1,
       seed: restartSeed,
       generation: evolver && evolver.bestEverGeneration >= 0 ? evolver.bestEverGeneration : harness.state.gen,
+      trackId: harness.track.id,
       sizes: Racer.nn.layerSizes(config),
       sensors: config.sensors,
       genome
@@ -239,6 +314,8 @@
   ui.save.addEventListener('click', saveBest);
   ui.brain.addEventListener('click', () => setBrainOpen(!brainOpen));
   ui.brainAuto.addEventListener('click', toggleAuto);
+  ui.camera.addEventListener('click', toggleCamera);
+  ui.track.addEventListener('change', (e) => applyTrack(e.target.value));
   ui.onlyBest.addEventListener('change', (e) => setOnlyBest(e.target.checked));
 
   window.addEventListener('keydown', (event) => {
@@ -253,6 +330,10 @@
       cycleSpeed(-1);
     } else if (key === 'r' || key === 'R') {
       restart();
+    } else if (key === 'c' || key === 'C') {
+      toggleCamera();
+    } else if (key === 'm' || key === 'M') {
+      setMapOpen(!mapOpen);
     } else if (key === 'n' || key === 'N') {
       setBrainOpen(!brainOpen);
     } else if (key === 'a' || key === 'A') {
@@ -280,6 +361,7 @@
 
     harness.render();
     drawBrain();
+    drawMap();
     if (now - lastDom > 100) {
       lastDom = now;
       updateDom();
@@ -290,15 +372,26 @@
   function refreshView() {
     harness.render();
     drawBrain(true);
+    drawMap(true);
     updateDom();
   }
 
   Racer.refreshView = refreshView;
 
+  const trackOptions = harness.getTracks();
+  for (const option of trackOptions) {
+    const node = document.createElement('option');
+    node.value = option.id;
+    node.textContent = option.name;
+    ui.track.appendChild(node);
+  }
+
   harness.resetEvolution(config.seed);
   document.body.classList.add('ready');
   setBrainOpen(brainOpen);
+  setMapOpen(mapOpen);
   syncAutoUi();
+  updateTrackUi();
   refreshView();
   Racer.ready = true;
 

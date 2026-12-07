@@ -25,17 +25,28 @@
       <span class="hud-title">LEADER BRAIN</span>
       <span class="brain-tools">
         <span id="brainCar" class="brain-car">—</span>
-        <button id="btnBrainAuto" class="mini active" type="button" title="Toggle adaptive gain and live edge signals">AUTO</button>
+        <button id="btnBrainAuto" class="mini" type="button" title="Toggle adaptive gain and live edge signals">FIXED</button>
       </span>
     </div>
     <div id="brainMeta" class="brain-meta">waiting for a leader</div>
     <canvas id="brainCanvas"></canvas>
-    <div class="brain-foot"><span id="brainLegendLeft">node = activation · auto-gain</span><span id="brainLegendRight">edge = weight · color = live signal</span></div>
+    <div class="brain-foot"><span id="brainLegendLeft">node = activation · fixed scale</span><span id="brainLegendRight">edge = weight · static</span></div>
+  </div>
+
+  <div id="mapPanel" class="panel">
+    <div class="map-head">
+      <span class="hud-title">TRACK</span>
+      <span id="mapName" class="map-name">Circuit</span>
+    </div>
+    <canvas id="minimap"></canvas>
+    <div class="map-foot"><span id="mapMode">FIT</span><span id="mapCars">0 cars</span></div>
   </div>
 
   <div id="controls" class="panel">
+    <select id="selTrack" class="select" title="Select track"></select>
     <button id="btnPause" type="button">Pause</button>
     <button id="btnSpeed" type="button">1×</button>
+    <button id="btnCamera" type="button">Fit</button>
     <button id="btnRestart" type="button">Restart</button>
     <button id="btnSave" type="button">Save best</button>
     <button id="btnBrain" type="button">Network</button>

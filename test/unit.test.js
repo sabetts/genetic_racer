@@ -12,7 +12,7 @@ function setup(overrides) {
   const Racer = loadRacer();
   const config = clone(Racer.config);
   Object.assign(config, overrides || {});
-  const track = Racer.buildTrack(config);
+  const track = Racer.buildTrack(Racer.trackDefs[0]);
   return { Racer, config, track };
 }
 
@@ -27,7 +27,7 @@ test('seeded random numbers and hashes are deterministic', () => {
 
 test('catmull-rom sampling is closed and passes through the first control point', () => {
   const R = loadRacer();
-  const pts = R.config.track.controlPoints;
+  const pts = R.trackDefs[0].controlPoints;
   const sampled = R.math.sampleCatmullRom(pts, 8);
   assert.equal(sampled.length, pts.length * 8 * 2);
   assert.ok(Math.abs(sampled[0] - pts[0][0]) < 1e-9);
@@ -54,6 +54,7 @@ test('track geometry, sensors, and progress behave', () => {
   assert.ok(atStart.progress < 1);
   assert.ok(atStart.dist < 1);
 
+  const startHalfWidth = track.halfWidths[track.startIndex];
   const sideDistance = track.raycast(
     track.startX,
     track.startY,
@@ -61,8 +62,8 @@ test('track geometry, sensors, and progress behave', () => {
     track.normalY[0],
     config.sensors.range
   );
-  assert.ok(sideDistance > track.halfWidth * 0.6, `side distance ${sideDistance}`);
-  assert.ok(sideDistance <= track.halfWidth * 1.4, `side distance ${sideDistance}`);
+  assert.ok(sideDistance > startHalfWidth * 0.6, `side distance ${sideDistance}`);
+  assert.ok(sideDistance <= startHalfWidth * 1.4, `side distance ${sideDistance}`);
 
   const centerWall = track.wallDistanceSq(track.cx[20], track.cy[20], config.car.radius);
   assert.ok(centerWall > config.car.radius * config.car.radius);
@@ -174,7 +175,7 @@ test('harness exposes cached leader brain activations', () => {
 
   const brain = harness.getLeaderBrain();
   assert.ok(brain, 'expected a leader brain');
-  assert.equal(brain.index, harness.state.bestIndex);
+  assert.equal(brain.index, harness.state.leaderIndex);
   assert.deepEqual(Array.from(brain.sizes), [12, 16, 12, 3]);
   assert.equal(brain.labels.length, 12);
   assert.equal(brain.layers.length, 4);
@@ -200,4 +201,52 @@ test('harness exposes cached leader brain activations', () => {
   const stale = harness.getLeaderBrain();
   assert.ok(stale);
   assert.equal(stale.stale, true);
+});
+test('track definitions build with variable widths and bales', () => {
+  const R = loadRacer();
+  assert.equal(R.trackDefs.length, 4);
+  const lengths = {};
+  for (const def of R.trackDefs) {
+    const track = R.buildTrack(def);
+    assert.equal(track.id, def.id);
+    assert.ok(track.totalLength > 2000, `${def.id} length ${track.totalLength}`);
+    assert.equal(track.warnings.length, 0, track.warnings.join('; '));
+    lengths[def.id] = track.totalLength;
+  }
+
+  const narrows = R.buildTrack(R.getTrackDef('narrows'));
+  assert.ok(narrows.minWidth <= 50, `narrows min ${narrows.minWidth}`);
+  assert.ok(narrows.maxWidth >= 110, `narrows max ${narrows.maxWidth}`);
+
+  const narrowIndex = narrows.halfWidths.indexOf(Math.min(...Array.from(narrows.halfWidths)));
+  const half = narrows.halfWidths[narrowIndex];
+  const sideA = narrows.raycast(
+    narrows.cx[narrowIndex],
+    narrows.cy[narrowIndex],
+    narrows.normalX[narrowIndex],
+    narrows.normalY[narrowIndex],
+    500
+  );
+  const sideB = narrows.raycast(
+    narrows.cx[narrowIndex],
+    narrows.cy[narrowIndex],
+    -narrows.normalX[narrowIndex],
+    -narrows.normalY[narrowIndex],
+    500
+  );
+  assert.ok(Math.abs(Math.min(sideA, sideB) - half) < 8, `narrow side ${sideA}/${sideB} half ${half}`);
+
+  const baleTrack = R.buildTrack(R.getTrackDef('bale-run'));
+  assert.ok(baleTrack.baleCount >= 6);
+  const bale = baleTrack.bales[0];
+  const collision = baleTrack.collisionAt(bale.x, bale.y, 6);
+  assert.ok(collision);
+  assert.equal(collision.type, 'bale');
+
+  const originX = bale.x - Math.cos(bale.angle) * 90;
+  const originY = bale.y - Math.sin(bale.angle) * 90;
+  const dx = (bale.x - originX) / 90;
+  const dy = (bale.y - originY) / 90;
+  const hit = baleTrack.raycast(originX, originY, dx, dy, 200);
+  assert.ok(hit > 0 && hit < 95, `bale ray ${hit}`);
 });

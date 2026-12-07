@@ -11,29 +11,10 @@
     },
 
     track: {
-      width: 100,
+      defaultId: 'circuit',
       samplesPerSegment: 14,
-      startControlIndex: 0,
-      controlPoints: [
-        [640, 80],
-        [810, 100],
-        [960, 180],
-        [1050, 310],
-        [1050, 460],
-        [950, 570],
-        [810, 630],
-        [680, 625],
-        [560, 595],
-        [440, 615],
-        [310, 625],
-        [190, 520],
-        [170, 380],
-        [250, 250],
-        [390, 170],
-        [530, 120]
-      ]
+      startControlIndex: 0
     },
-
     sensors: {
       anglesDeg: [-70, -40, -15, 0, 15, 40, 70],
       range: 180
@@ -73,7 +54,10 @@
     render: {
       logicalWidth: 1280,
       logicalHeight: 800,
-      padding: 52
+      padding: 52,
+      cameraLookAhead: 90,
+      minimapWidth: 248,
+      minimapHeight: 156
     }
   };
 })(typeof globalThis !== 'undefined' ? (globalThis.Racer = globalThis.Racer || {}) : this);
