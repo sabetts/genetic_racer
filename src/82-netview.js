@@ -28,6 +28,12 @@
     return rgba(mix(DIM, TEAL, 0.25 + 0.75 * t), 0.35 + 0.6 * t);
   }
 
+  function absPercentile(values, p) {
+    if (!values.length) return 0;
+    const sorted = values.map((value) => Math.abs(value)).sort((a, b) => a - b);
+    return sorted[Math.min(sorted.length - 1, Math.max(0, Math.round(p * (sorted.length - 1))))];
+  }
+
   function createNetView(canvas, config) {
     const ctx = canvas.getContext('2d');
     let dpr = 1;
@@ -36,6 +42,8 @@
     let lastKey = 'unset';
     let cachedBrain = null;
     let stats = { nodes: 0, edges: 0, leader: null };
+    let layerScales = [];
+    let scaleLeaderKey = '';
 
     function ensureSize() {
       const nextDpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
@@ -94,6 +102,12 @@
       const xFor = (layerIndex) => left + ((right - left) * layerIndex) / (sizes.length - 1);
       const yFor = (count, nodeIndex) => padTop + (usable * (nodeIndex + 0.5)) / count;
 
+      const identityKey = `${brain.generation}:${brain.index}`;
+      if (identityKey !== scaleLeaderKey) {
+        scaleLeaderKey = identityKey;
+        layerScales = [];
+      }
+
       let maxWeight = 1e-6;
       for (const weightLayer of brain.weights) {
         for (const weight of weightLayer) {
@@ -102,22 +116,46 @@
         }
       }
 
+      const hiddenScales = new Array(sizes.length).fill(1);
+      for (let layerIndex = 1; layerIndex < sizes.length - 1; layerIndex++) {
+        const target = clamp(absPercentile(layers[layerIndex].values, 0.9) * 1.35, 0.16, 1.6);
+        layerScales[layerIndex] =
+          layerScales[layerIndex] == null
+            ? target
+            : lerp(layerScales[layerIndex], target, 0.25);
+        hiddenScales[layerIndex] = layerScales[layerIndex];
+      }
+
       let edges = 0;
       for (let layerIndex = 1; layerIndex < sizes.length; layerIndex++) {
         const fromCount = sizes[layerIndex - 1];
         const toCount = sizes[layerIndex];
         const weights = brain.weights[layerIndex - 1];
+        const sources = layers[layerIndex - 1].values;
         const x1 = xFor(layerIndex - 1);
         const x2 = xFor(layerIndex);
+
+        const signals = new Array(fromCount * toCount);
+        let slot = 0;
+        for (let to = 0; to < toCount; to++) {
+          const base = to * fromCount;
+          for (let from = 0; from < fromCount; from++) {
+            signals[slot++] = Math.abs(weights[base + from] * sources[from]);
+          }
+        }
+        const activityScale = clamp(absPercentile(signals, 0.9) * 1.2, 0.02, 20);
+
         for (let to = 0; to < toCount; to++) {
           const y2 = yFor(toCount, to);
+          const base = to * fromCount;
           for (let from = 0; from < fromCount; from++) {
-            const weight = weights[to * fromCount + from];
+            const weight = weights[base + from];
+            const signal = weight * sources[from];
             const strength = Math.min(1, Math.abs(weight) / maxWeight);
-            const alpha = 0.035 + 0.4 * Math.pow(strength, 1.6);
-            if (alpha < 0.02) continue;
-            ctx.strokeStyle = rgba(weight >= 0 ? TEAL : POSITIVE, alpha);
-            ctx.lineWidth = 0.35 + 1.35 * strength;
+            const activity = Math.pow(clamp(Math.abs(signal) / activityScale, 0, 1), 0.85);
+            const alpha = 0.02 + 0.62 * activity;
+            ctx.strokeStyle = rgba(signal >= 0 ? TEAL : POSITIVE, alpha);
+            ctx.lineWidth = 0.3 + 0.8 * strength + 1.0 * activity;
             ctx.beginPath();
             ctx.moveTo(x1, yFor(fromCount, from));
             ctx.lineTo(x2, y2);
@@ -135,25 +173,40 @@
         const count = sizes[layerIndex];
         const x = xFor(layerIndex);
         const isOutput = layerIndex === sizes.length - 1;
-        const radius = isOutput ? 5.5 : layerIndex === 0 ? 2.7 : 3.1;
+        const baseRadius = isOutput ? 5.5 : layerIndex === 0 ? 2.7 : 3.1;
+        const growth = isOutput ? 2.0 : layerIndex === 0 ? 0.9 : 2.0;
 
         for (let nodeIndex = 0; nodeIndex < count; nodeIndex++) {
           const y = yFor(count, nodeIndex);
+          const rawValue = values[nodeIndex];
           let signed = true;
-          let value = values[nodeIndex];
+          let norm;
+
           if (layerIndex === 0) {
             signed = nodeIndex >= signedStart;
+            norm = signed ? clamp(rawValue, -1, 1) : clamp(rawValue, 0, 1);
           } else if (isOutput) {
+            const action = outputActions[nodeIndex] != null ? outputActions[nodeIndex] : rawValue;
             signed = nodeIndex === 0;
-            value = outputActions[nodeIndex] != null ? outputActions[nodeIndex] : value;
+            norm = signed ? clamp(action, -1, 1) : clamp(action, 0, 1);
+          } else {
+            norm = clamp(rawValue / hiddenScales[layerIndex], -1, 1);
           }
+
+          const radius = baseRadius + growth * Math.abs(norm);
+          const glowColor = signed ? (norm >= 0 ? POSITIVE : NEGATIVE) : TEAL;
+          const glowAlpha = 0.04 + 0.14 * Math.abs(norm);
+          ctx.beginPath();
+          ctx.arc(x, y, radius + 2.2 + 1.6 * Math.abs(norm), 0, Math.PI * 2);
+          ctx.fillStyle = rgba(glowColor, glowAlpha);
+          ctx.fill();
 
           ctx.beginPath();
           ctx.arc(x, y, radius, 0, Math.PI * 2);
-          ctx.fillStyle = activationColor(value, signed);
+          ctx.fillStyle = activationColor(norm, signed);
           ctx.fill();
           ctx.lineWidth = 1;
-          ctx.strokeStyle = 'rgba(232, 238, 245, 0.38)';
+          ctx.strokeStyle = rgba([232, 238, 245], 0.28 + 0.4 * Math.abs(norm));
           ctx.stroke();
         }
       }
@@ -202,7 +255,8 @@
         edges,
         leader: brain.index,
         generation: brain.generation,
-        decisionStep: brain.decisionStep
+        decisionStep: brain.decisionStep,
+        hiddenGain: Array.from(hiddenScales)
       };
     }
 

@@ -263,6 +263,8 @@ test('leader brain panel renders live activations', { timeout: 120000 }, async (
     h.tick(240);
     Racer.refreshView();
     const brain = h.getLeaderBrain();
+    const brainCanvas = document.getElementById('brainCanvas');
+    window.__brainPrev = brainCanvas.getContext('2d').getImageData(0, 0, brainCanvas.width, brainCanvas.height).data;
     return {
       panel: getComputedStyle(document.getElementById('brainPanel')).display,
       meta: document.getElementById('brainMeta').textContent,
@@ -308,10 +310,29 @@ test('leader brain panel renders live activations', { timeout: 120000 }, async (
     Racer.harness.tick(60);
     Racer.refreshView();
     const brain = Racer.harness.getLeaderBrain();
+    const canvas = document.getElementById('brainCanvas');
+    const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    const prev = window.__brainPrev;
+    let changed = 0;
+    let total = 0;
+    for (let i = 0; i < data.length; i += 4 * 17) {
+      total++;
+      if (
+        Math.abs(data[i] - prev[i]) +
+        Math.abs(data[i + 1] - prev[i + 1]) +
+        Math.abs(data[i + 2] - prev[i + 2]) +
+        Math.abs(data[i + 3] - prev[i + 3]) >
+        18
+      ) {
+        changed++;
+      }
+    }
+    window.__brainPrev = data;
     return {
       step: brain.step,
       hidden: brain.layers[1].values,
-      meta: document.getElementById('brainMeta').textContent
+      meta: document.getElementById('brainMeta').textContent,
+      pixelDiff: changed / total
     };
   });
   const pixels2 = await brainCanvasStats(page);
@@ -319,6 +340,7 @@ test('leader brain panel renders live activations', { timeout: 120000 }, async (
   assert.notDeepEqual(second.hidden, first.brain.hidden);
   assert.notEqual(second.meta, first.meta);
   assert.notEqual(pixels2.checksum, pixels.checksum);
+  assert.ok(second.pixelDiff > 0.02, `brain pixel diff ${second.pixelDiff}`);
 
   await page.screenshot({ path: path.join(ARTIFACTS, 'e2e-brain.png') });
   assert.deepEqual(errors, []);
