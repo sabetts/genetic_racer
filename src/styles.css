@@ -1,0 +1,141 @@
+:root {
+  --bg: #0c1116;
+  --panel: rgba(14, 20, 27, 0.86);
+  --line: rgba(255, 255, 255, 0.12);
+  --ink: #e8eef5;
+  --muted: #8fa1b3;
+  --accent: #ffd34d;
+  --accent-2: #56d6a8;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+  font: 13px/1.35 "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+#app {
+  position: fixed;
+  inset: 0;
+}
+
+#stage {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.panel {
+  position: absolute;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  backdrop-filter: blur(6px);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+  padding: 10px 12px;
+  user-select: none;
+}
+
+#hud {
+  top: 14px;
+  left: 14px;
+  min-width: 276px;
+}
+
+.hud-title {
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  font-size: 11px;
+  color: var(--accent);
+  margin-bottom: 8px;
+}
+
+.row {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 1px 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.label {
+  color: var(--muted);
+}
+
+#spark {
+  display: block;
+  width: 252px;
+  height: 52px;
+  margin-top: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+
+#controls {
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+}
+
+button {
+  appearance: none;
+  border: 1px solid var(--line);
+  background: #1a2530;
+  color: var(--ink);
+  border-radius: 7px;
+  padding: 6px 11px;
+  font: inherit;
+  cursor: pointer;
+}
+
+button:hover {
+  background: #24323f;
+}
+
+button:active {
+  transform: translateY(1px);
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  padding: 0 4px;
+  cursor: pointer;
+}
+
+#banner {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 10px 16px;
+  border-radius: 8px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  pointer-events: none;
+}
+
+body.ready #banner {
+  display: none;
+}
+
+body.headless .panel,
+body.headless #banner {
+  display: none;
+}

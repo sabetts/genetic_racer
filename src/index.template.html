@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Racer — Genetic Algorithm</title>
+<!--STYLE-->
+</head>
+<body>
+<div id="app">
+  <canvas id="stage"></canvas>
+
+  <div id="hud" class="panel">
+    <div class="hud-title">RACER</div>
+    <div class="row"><span class="label">Gen</span><span id="hudGen">–</span></div>
+    <div class="row"><span class="label">Alive</span><span id="hudAlive">–</span></div>
+    <div class="row"><span class="label">Best</span><span id="hudBest">–</span></div>
+    <div class="row"><span class="label">Ever</span><span id="hudEver">–</span></div>
+    <div class="row"><span class="label">Time</span><span id="hudTime">–</span></div>
+    <canvas id="spark" width="252" height="52"></canvas>
+  </div>
+
+  <div id="controls" class="panel">
+    <button id="btnPause" type="button">Pause</button>
+    <button id="btnSpeed" type="button">1×</button>
+    <button id="btnRestart" type="button">Restart</button>
+    <button id="btnSave" type="button">Save best</button>
+    <label class="check"><input id="chkBest" type="checkbox"> best only</label>
+  </div>
+
+  <div id="banner">Loading…</div>
+</div>
+<!--SCRIPTS-->
+</body>
+</html>
