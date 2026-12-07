@@ -109,10 +109,24 @@ body:not(.brain-open) #brainPanel {
   margin-bottom: 0;
 }
 
+.brain-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .brain-car {
   color: var(--accent-2);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
+}
+
+button.mini {
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 9.5px;
+  line-height: 1.3;
+  letter-spacing: 0.06em;
 }
 
 .brain-meta {
@@ -239,11 +253,14 @@ body.headless.brain-open #brainPanel {
   <div id="brainPanel" class="panel">
     <div class="brain-head">
       <span class="hud-title">LEADER BRAIN</span>
-      <span id="brainCar" class="brain-car">—</span>
+      <span class="brain-tools">
+        <span id="brainCar" class="brain-car">—</span>
+        <button id="btnBrainAuto" class="mini active" type="button" title="Toggle adaptive gain and live edge signals">AUTO</button>
+      </span>
     </div>
     <div id="brainMeta" class="brain-meta">waiting for a leader</div>
     <canvas id="brainCanvas"></canvas>
-    <div class="brain-foot"><span>node = activation · auto-gain</span><span>edge = weight · color = live signal</span></div>
+    <div class="brain-foot"><span id="brainLegendLeft">node = activation · auto-gain</span><span id="brainLegendRight">edge = weight · color = live signal</span></div>
   </div>
 
   <div id="controls" class="panel">
@@ -2117,6 +2134,7 @@ body.headless.brain-open #brainPanel {
     let stats = { nodes: 0, edges: 0, leader: null };
     let layerScales = [];
     let scaleLeaderKey = '';
+    let autoMode = true;
 
     function ensureSize() {
       const nextDpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
@@ -2190,13 +2208,15 @@ body.headless.brain-open #brainPanel {
       }
 
       const hiddenScales = new Array(sizes.length).fill(1);
-      for (let layerIndex = 1; layerIndex < sizes.length - 1; layerIndex++) {
-        const target = clamp(absPercentile(layers[layerIndex].values, 0.9) * 1.35, 0.16, 1.6);
-        layerScales[layerIndex] =
-          layerScales[layerIndex] == null
-            ? target
-            : lerp(layerScales[layerIndex], target, 0.25);
-        hiddenScales[layerIndex] = layerScales[layerIndex];
+      if (autoMode) {
+        for (let layerIndex = 1; layerIndex < sizes.length - 1; layerIndex++) {
+          const target = clamp(absPercentile(layers[layerIndex].values, 0.9) * 1.35, 0.16, 1.6);
+          layerScales[layerIndex] =
+            layerScales[layerIndex] == null
+              ? target
+              : lerp(layerScales[layerIndex], target, 0.25);
+          hiddenScales[layerIndex] = layerScales[layerIndex];
+        }
       }
 
       let edges = 0;
@@ -2208,27 +2228,43 @@ body.headless.brain-open #brainPanel {
         const x1 = xFor(layerIndex - 1);
         const x2 = xFor(layerIndex);
 
-        const signals = new Array(fromCount * toCount);
-        let slot = 0;
-        for (let to = 0; to < toCount; to++) {
-          const base = to * fromCount;
-          for (let from = 0; from < fromCount; from++) {
-            signals[slot++] = Math.abs(weights[base + from] * sources[from]);
+        let activityScale = 1;
+        if (autoMode) {
+          const signals = new Array(fromCount * toCount);
+          let slot = 0;
+          for (let to = 0; to < toCount; to++) {
+            const base = to * fromCount;
+            for (let from = 0; from < fromCount; from++) {
+              signals[slot++] = Math.abs(weights[base + from] * sources[from]);
+            }
           }
+          activityScale = clamp(absPercentile(signals, 0.9) * 1.2, 0.02, 20);
         }
-        const activityScale = clamp(absPercentile(signals, 0.9) * 1.2, 0.02, 20);
 
         for (let to = 0; to < toCount; to++) {
           const y2 = yFor(toCount, to);
           const base = to * fromCount;
           for (let from = 0; from < fromCount; from++) {
             const weight = weights[base + from];
-            const signal = weight * sources[from];
             const strength = Math.min(1, Math.abs(weight) / maxWeight);
-            const activity = Math.pow(clamp(Math.abs(signal) / activityScale, 0, 1), 0.85);
-            const alpha = 0.02 + 0.62 * activity;
-            ctx.strokeStyle = rgba(signal >= 0 ? TEAL : POSITIVE, alpha);
-            ctx.lineWidth = 0.3 + 0.8 * strength + 1.0 * activity;
+            let alpha;
+            let lineWidth;
+            let color;
+
+            if (autoMode) {
+              const signal = weight * sources[from];
+              const activity = Math.pow(clamp(Math.abs(signal) / activityScale, 0, 1), 0.85);
+              alpha = 0.02 + 0.62 * activity;
+              lineWidth = 0.3 + 0.8 * strength + 1.0 * activity;
+              color = signal >= 0 ? TEAL : POSITIVE;
+            } else {
+              alpha = 0.035 + 0.4 * Math.pow(strength, 1.6);
+              lineWidth = 0.35 + 1.35 * strength;
+              color = weight >= 0 ? TEAL : POSITIVE;
+            }
+
+            ctx.strokeStyle = rgba(color, alpha);
+            ctx.lineWidth = lineWidth;
             ctx.beginPath();
             ctx.moveTo(x1, yFor(fromCount, from));
             ctx.lineTo(x2, y2);
@@ -2266,13 +2302,15 @@ body.headless.brain-open #brainPanel {
             norm = clamp(rawValue / hiddenScales[layerIndex], -1, 1);
           }
 
-          const radius = baseRadius + growth * Math.abs(norm);
-          const glowColor = signed ? (norm >= 0 ? POSITIVE : NEGATIVE) : TEAL;
-          const glowAlpha = 0.04 + 0.14 * Math.abs(norm);
-          ctx.beginPath();
-          ctx.arc(x, y, radius + 2.2 + 1.6 * Math.abs(norm), 0, Math.PI * 2);
-          ctx.fillStyle = rgba(glowColor, glowAlpha);
-          ctx.fill();
+          const radius = autoMode ? baseRadius + growth * Math.abs(norm) : baseRadius;
+          if (autoMode) {
+            const glowColor = signed ? (norm >= 0 ? POSITIVE : NEGATIVE) : TEAL;
+            const glowAlpha = 0.04 + 0.14 * Math.abs(norm);
+            ctx.beginPath();
+            ctx.arc(x, y, radius + 2.2 + 1.6 * Math.abs(norm), 0, Math.PI * 2);
+            ctx.fillStyle = rgba(glowColor, glowAlpha);
+            ctx.fill();
+          }
 
           ctx.beginPath();
           ctx.arc(x, y, radius, 0, Math.PI * 2);
@@ -2329,6 +2367,7 @@ body.headless.brain-open #brainPanel {
         leader: brain.index,
         generation: brain.generation,
         decisionStep: brain.decisionStep,
+        auto: autoMode,
         hiddenGain: Array.from(hiddenScales)
       };
     }
@@ -2346,11 +2385,22 @@ body.headless.brain-open #brainPanel {
       if (ensureSize()) draw(cachedBrain, true);
     }
 
+    function setAuto(value) {
+      const next = !!value;
+      if (next === autoMode) return;
+      autoMode = next;
+      draw(cachedBrain, true);
+    }
+
     window.addEventListener('resize', resize);
 
     return {
       draw,
       resize,
+      setAuto,
+      get auto() {
+        return autoMode;
+      },
       get stats() {
         return stats;
       }
@@ -2397,6 +2447,9 @@ body.headless.brain-open #brainPanel {
     brain: el('btnBrain'),
     brainCar: el('brainCar'),
     brainMeta: el('brainMeta'),
+    brainAuto: el('btnBrainAuto'),
+    brainLegendLeft: el('brainLegendLeft'),
+    brainLegendRight: el('brainLegendRight'),
     onlyBest: el('chkBest')
   };
 
@@ -2534,6 +2587,25 @@ body.headless.brain-open #brainPanel {
     }
   }
 
+  function syncAutoUi() {
+    const auto = brainView.auto;
+    ui.brainAuto.textContent = auto ? 'AUTO' : 'FIXED';
+    ui.brainAuto.classList.toggle('active', auto);
+    ui.brainLegendLeft.textContent = auto
+      ? 'node = activation · auto-gain'
+      : 'node = activation · fixed scale';
+    ui.brainLegendRight.textContent = auto
+      ? 'edge = weight · color = live signal'
+      : 'edge = weight · static';
+  }
+
+  function toggleAuto() {
+    brainView.setAuto(!brainView.auto);
+    syncAutoUi();
+    lastBrainMetaKey = '';
+    drawBrain(true);
+  }
+
   function cycleSpeed(direction) {
     speedIndex = (speedIndex + (direction < 0 ? speeds.length - 1 : 1)) % speeds.length;
     updateDom();
@@ -2580,6 +2652,7 @@ body.headless.brain-open #brainPanel {
   ui.restart.addEventListener('click', restart);
   ui.save.addEventListener('click', saveBest);
   ui.brain.addEventListener('click', () => setBrainOpen(!brainOpen));
+  ui.brainAuto.addEventListener('click', toggleAuto);
   ui.onlyBest.addEventListener('change', (e) => setOnlyBest(e.target.checked));
 
   window.addEventListener('keydown', (event) => {
@@ -2596,6 +2669,8 @@ body.headless.brain-open #brainPanel {
       restart();
     } else if (key === 'n' || key === 'N') {
       setBrainOpen(!brainOpen);
+    } else if (key === 'a' || key === 'A') {
+      toggleAuto();
     } else if (key === 'b' || key === 'B') {
       setOnlyBest(!ui.onlyBest.checked);
     }
@@ -2637,6 +2712,7 @@ body.headless.brain-open #brainPanel {
   harness.resetEvolution(config.seed);
   document.body.classList.add('ready');
   setBrainOpen(brainOpen);
+  syncAutoUi();
   refreshView();
   Racer.ready = true;
 

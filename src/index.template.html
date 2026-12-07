@@ -23,11 +23,14 @@
   <div id="brainPanel" class="panel">
     <div class="brain-head">
       <span class="hud-title">LEADER BRAIN</span>
-      <span id="brainCar" class="brain-car">—</span>
+      <span class="brain-tools">
+        <span id="brainCar" class="brain-car">—</span>
+        <button id="btnBrainAuto" class="mini active" type="button" title="Toggle adaptive gain and live edge signals">AUTO</button>
+      </span>
     </div>
     <div id="brainMeta" class="brain-meta">waiting for a leader</div>
     <canvas id="brainCanvas"></canvas>
-    <div class="brain-foot"><span>node = activation · auto-gain</span><span>edge = weight · color = live signal</span></div>
+    <div class="brain-foot"><span id="brainLegendLeft">node = activation · auto-gain</span><span id="brainLegendRight">edge = weight · color = live signal</span></div>
   </div>
 
   <div id="controls" class="panel">

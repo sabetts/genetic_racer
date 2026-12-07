@@ -44,6 +44,7 @@
     let stats = { nodes: 0, edges: 0, leader: null };
     let layerScales = [];
     let scaleLeaderKey = '';
+    let autoMode = true;
 
     function ensureSize() {
       const nextDpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
@@ -117,13 +118,15 @@
       }
 
       const hiddenScales = new Array(sizes.length).fill(1);
-      for (let layerIndex = 1; layerIndex < sizes.length - 1; layerIndex++) {
-        const target = clamp(absPercentile(layers[layerIndex].values, 0.9) * 1.35, 0.16, 1.6);
-        layerScales[layerIndex] =
-          layerScales[layerIndex] == null
-            ? target
-            : lerp(layerScales[layerIndex], target, 0.25);
-        hiddenScales[layerIndex] = layerScales[layerIndex];
+      if (autoMode) {
+        for (let layerIndex = 1; layerIndex < sizes.length - 1; layerIndex++) {
+          const target = clamp(absPercentile(layers[layerIndex].values, 0.9) * 1.35, 0.16, 1.6);
+          layerScales[layerIndex] =
+            layerScales[layerIndex] == null
+              ? target
+              : lerp(layerScales[layerIndex], target, 0.25);
+          hiddenScales[layerIndex] = layerScales[layerIndex];
+        }
       }
 
       let edges = 0;
@@ -135,27 +138,43 @@
         const x1 = xFor(layerIndex - 1);
         const x2 = xFor(layerIndex);
 
-        const signals = new Array(fromCount * toCount);
-        let slot = 0;
-        for (let to = 0; to < toCount; to++) {
-          const base = to * fromCount;
-          for (let from = 0; from < fromCount; from++) {
-            signals[slot++] = Math.abs(weights[base + from] * sources[from]);
+        let activityScale = 1;
+        if (autoMode) {
+          const signals = new Array(fromCount * toCount);
+          let slot = 0;
+          for (let to = 0; to < toCount; to++) {
+            const base = to * fromCount;
+            for (let from = 0; from < fromCount; from++) {
+              signals[slot++] = Math.abs(weights[base + from] * sources[from]);
+            }
           }
+          activityScale = clamp(absPercentile(signals, 0.9) * 1.2, 0.02, 20);
         }
-        const activityScale = clamp(absPercentile(signals, 0.9) * 1.2, 0.02, 20);
 
         for (let to = 0; to < toCount; to++) {
           const y2 = yFor(toCount, to);
           const base = to * fromCount;
           for (let from = 0; from < fromCount; from++) {
             const weight = weights[base + from];
-            const signal = weight * sources[from];
             const strength = Math.min(1, Math.abs(weight) / maxWeight);
-            const activity = Math.pow(clamp(Math.abs(signal) / activityScale, 0, 1), 0.85);
-            const alpha = 0.02 + 0.62 * activity;
-            ctx.strokeStyle = rgba(signal >= 0 ? TEAL : POSITIVE, alpha);
-            ctx.lineWidth = 0.3 + 0.8 * strength + 1.0 * activity;
+            let alpha;
+            let lineWidth;
+            let color;
+
+            if (autoMode) {
+              const signal = weight * sources[from];
+              const activity = Math.pow(clamp(Math.abs(signal) / activityScale, 0, 1), 0.85);
+              alpha = 0.02 + 0.62 * activity;
+              lineWidth = 0.3 + 0.8 * strength + 1.0 * activity;
+              color = signal >= 0 ? TEAL : POSITIVE;
+            } else {
+              alpha = 0.035 + 0.4 * Math.pow(strength, 1.6);
+              lineWidth = 0.35 + 1.35 * strength;
+              color = weight >= 0 ? TEAL : POSITIVE;
+            }
+
+            ctx.strokeStyle = rgba(color, alpha);
+            ctx.lineWidth = lineWidth;
             ctx.beginPath();
             ctx.moveTo(x1, yFor(fromCount, from));
             ctx.lineTo(x2, y2);
@@ -193,13 +212,15 @@
             norm = clamp(rawValue / hiddenScales[layerIndex], -1, 1);
           }
 
-          const radius = baseRadius + growth * Math.abs(norm);
-          const glowColor = signed ? (norm >= 0 ? POSITIVE : NEGATIVE) : TEAL;
-          const glowAlpha = 0.04 + 0.14 * Math.abs(norm);
-          ctx.beginPath();
-          ctx.arc(x, y, radius + 2.2 + 1.6 * Math.abs(norm), 0, Math.PI * 2);
-          ctx.fillStyle = rgba(glowColor, glowAlpha);
-          ctx.fill();
+          const radius = autoMode ? baseRadius + growth * Math.abs(norm) : baseRadius;
+          if (autoMode) {
+            const glowColor = signed ? (norm >= 0 ? POSITIVE : NEGATIVE) : TEAL;
+            const glowAlpha = 0.04 + 0.14 * Math.abs(norm);
+            ctx.beginPath();
+            ctx.arc(x, y, radius + 2.2 + 1.6 * Math.abs(norm), 0, Math.PI * 2);
+            ctx.fillStyle = rgba(glowColor, glowAlpha);
+            ctx.fill();
+          }
 
           ctx.beginPath();
           ctx.arc(x, y, radius, 0, Math.PI * 2);
@@ -256,6 +277,7 @@
         leader: brain.index,
         generation: brain.generation,
         decisionStep: brain.decisionStep,
+        auto: autoMode,
         hiddenGain: Array.from(hiddenScales)
       };
     }
@@ -273,11 +295,22 @@
       if (ensureSize()) draw(cachedBrain, true);
     }
 
+    function setAuto(value) {
+      const next = !!value;
+      if (next === autoMode) return;
+      autoMode = next;
+      draw(cachedBrain, true);
+    }
+
     window.addEventListener('resize', resize);
 
     return {
       draw,
       resize,
+      setAuto,
+      get auto() {
+        return autoMode;
+      },
       get stats() {
         return stats;
       }

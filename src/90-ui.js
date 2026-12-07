@@ -33,6 +33,9 @@
     brain: el('btnBrain'),
     brainCar: el('brainCar'),
     brainMeta: el('brainMeta'),
+    brainAuto: el('btnBrainAuto'),
+    brainLegendLeft: el('brainLegendLeft'),
+    brainLegendRight: el('brainLegendRight'),
     onlyBest: el('chkBest')
   };
 
@@ -170,6 +173,25 @@
     }
   }
 
+  function syncAutoUi() {
+    const auto = brainView.auto;
+    ui.brainAuto.textContent = auto ? 'AUTO' : 'FIXED';
+    ui.brainAuto.classList.toggle('active', auto);
+    ui.brainLegendLeft.textContent = auto
+      ? 'node = activation · auto-gain'
+      : 'node = activation · fixed scale';
+    ui.brainLegendRight.textContent = auto
+      ? 'edge = weight · color = live signal'
+      : 'edge = weight · static';
+  }
+
+  function toggleAuto() {
+    brainView.setAuto(!brainView.auto);
+    syncAutoUi();
+    lastBrainMetaKey = '';
+    drawBrain(true);
+  }
+
   function cycleSpeed(direction) {
     speedIndex = (speedIndex + (direction < 0 ? speeds.length - 1 : 1)) % speeds.length;
     updateDom();
@@ -216,6 +238,7 @@
   ui.restart.addEventListener('click', restart);
   ui.save.addEventListener('click', saveBest);
   ui.brain.addEventListener('click', () => setBrainOpen(!brainOpen));
+  ui.brainAuto.addEventListener('click', toggleAuto);
   ui.onlyBest.addEventListener('change', (e) => setOnlyBest(e.target.checked));
 
   window.addEventListener('keydown', (event) => {
@@ -232,6 +255,8 @@
       restart();
     } else if (key === 'n' || key === 'N') {
       setBrainOpen(!brainOpen);
+    } else if (key === 'a' || key === 'A') {
+      toggleAuto();
     } else if (key === 'b' || key === 'B') {
       setOnlyBest(!ui.onlyBest.checked);
     }
@@ -273,6 +298,7 @@
   harness.resetEvolution(config.seed);
   document.body.classList.add('ready');
   setBrainOpen(brainOpen);
+  syncAutoUi();
   refreshView();
   Racer.ready = true;
 

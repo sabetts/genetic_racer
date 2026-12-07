@@ -342,6 +342,37 @@ test('leader brain panel renders live activations', { timeout: 120000 }, async (
   assert.notEqual(pixels2.checksum, pixels.checksum);
   assert.ok(second.pixelDiff > 0.02, `brain pixel diff ${second.pixelDiff}`);
 
+  const autoOn = await page.evaluate(() => ({
+    auto: Racer.brainView.auto,
+    label: document.getElementById('btnBrainAuto').textContent,
+    legend: document.getElementById('brainLegendRight').textContent
+  }));
+  assert.equal(autoOn.auto, true);
+  assert.equal(autoOn.label, 'AUTO');
+  assert.match(autoOn.legend, /live signal/);
+  const autoPixels = await brainCanvasStats(page);
+
+  await page.click('#btnBrainAuto');
+  const autoOff = await page.evaluate(() => ({
+    auto: Racer.brainView.auto,
+    label: document.getElementById('btnBrainAuto').textContent,
+    legend: document.getElementById('brainLegendRight').textContent
+  }));
+  const fixedPixels = await brainCanvasStats(page);
+  assert.equal(autoOff.auto, false);
+  assert.equal(autoOff.label, 'FIXED');
+  assert.match(autoOff.legend, /static/);
+  assert.notEqual(fixedPixels.checksum, autoPixels.checksum);
+  await page.locator('#brainPanel').screenshot({ path: path.join(ARTIFACTS, 'e2e-brain-fixed.png') });
+
+  await page.click('#btnBrainAuto');
+  const autoBack = await page.evaluate(() => ({
+    auto: Racer.brainView.auto,
+    label: document.getElementById('btnBrainAuto').textContent
+  }));
+  assert.equal(autoBack.auto, true);
+  assert.equal(autoBack.label, 'AUTO');
+
   await page.screenshot({ path: path.join(ARTIFACTS, 'e2e-brain.png') });
   assert.deepEqual(errors, []);
   await page.close();
@@ -364,6 +395,17 @@ test('brain panel toggles in windowed mode', async () => {
   await page.keyboard.press('n');
   const reopened = await page.evaluate(() => getComputedStyle(document.getElementById('brainPanel')).display);
   assert.equal(reopened, 'block');
+
+  await page.keyboard.press('a');
+  const autoOff = await page.evaluate(() => ({
+    auto: Racer.brainView.auto,
+    label: document.getElementById('btnBrainAuto').textContent
+  }));
+  assert.equal(autoOff.auto, false);
+  assert.equal(autoOff.label, 'FIXED');
+  await page.keyboard.press('a');
+  const autoOn = await page.evaluate(() => Racer.brainView.auto);
+  assert.equal(autoOn, true);
   assert.deepEqual(errors, []);
   await page.close();
 });
