@@ -138,13 +138,13 @@ async function main() {
         { waitUntil: 'load' }
       );
       await brainPage.waitForFunction(() => window.Racer && window.Racer.ready);
-      await brainPage.evaluate(() => {
+      await brainPage.evaluate(({ seed }) => {
         const harness = Racer.harness;
-        harness.resetEvolution(20261207);
+        harness.resetEvolution(seed);
         harness.startGeneration();
         harness.tick(420);
         Racer.refreshView();
-      });
+      }, { seed: args.seed });
       const brainFile = path.join(args.out, `snap-${trackId}-brain.png`);
       await brainPage.locator('#brainPanel').screenshot({ path: brainFile });
       shots.push(brainFile);
