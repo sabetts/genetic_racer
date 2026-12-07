@@ -455,6 +455,83 @@ body.headless.brain-open #brainPanel {
     return points;
   }
 
+  function wobblePoints(cx, cy, baseRadius, count, harmonics) {
+    const points = [];
+    for (let i = 0; i < count; i++) {
+      const angle = (i / count) * TAU;
+      let radius = baseRadius;
+      for (const term of harmonics) {
+        radius += term.amp * Math.cos(term.freq * angle + (term.phase || 0));
+      }
+      points.push([cx + radius * Math.cos(angle), cy + radius * Math.sin(angle)]);
+    }
+    return points;
+  }
+
+  function resampleLoop(points, count) {
+    const total = points.length;
+    const cumulative = [0];
+    for (let i = 1; i <= total; i++) {
+      const a = points[i - 1];
+      const b = points[i % total];
+      cumulative.push(cumulative[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1]));
+    }
+    const length = cumulative[total];
+    const out = [];
+    for (let k = 0; k < count; k++) {
+      const target = length * (k / count);
+      let i = 0;
+      while (i < total - 1 && cumulative[i + 1] < target) i++;
+      const span = cumulative[i + 1] - cumulative[i] || 1;
+      const u = (target - cumulative[i]) / span;
+      const a = points[i];
+      const b = points[(i + 1) % total];
+      out.push([a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u]);
+    }
+    return out;
+  }
+
+  function switchbackPoints(xLeft, xRight, yTop, passes, spacing, bow, returnRadius, count) {
+    const turnRadius = spacing / 2;
+    const fine = [];
+    const steps = 90;
+    for (let i = 0; i < passes; i++) {
+      const y = yTop + i * spacing;
+      const rightward = i % 2 === 0;
+      const startX = rightward ? xLeft : xRight;
+      const endX = rightward ? xRight : xLeft;
+      for (let s = 0; s < steps; s++) {
+        const u = s / steps;
+        fine.push([
+          startX + (endX - startX) * u,
+          y + bow * Math.sin(Math.PI * u) ** 2
+        ]);
+      }
+      if (i < passes - 1) {
+        const side = rightward ? 1 : -1;
+        const centerY = y + turnRadius;
+        for (let k = 0; k < steps; k++) {
+          const angle = -Math.PI / 2 + Math.PI * (k / steps);
+          fine.push([
+            endX + side * turnRadius * Math.cos(angle),
+            centerY + turnRadius * Math.sin(angle)
+          ]);
+        }
+      }
+    }
+    const yBottom = yTop + (passes - 1) * spacing;
+    const centerY = (yTop + yBottom) / 2;
+    const radiusY = (yBottom - yTop) / 2;
+    for (let k = 0; k < steps * 2; k++) {
+      const angle = Math.PI / 2 + Math.PI * (k / (steps * 2));
+      fine.push([
+        xLeft + returnRadius * Math.cos(angle),
+        centerY + radiusY * Math.sin(angle)
+      ]);
+    }
+    return resampleLoop(fine, count);
+  }
+
   const circuit = {
     id: 'circuit',
     name: 'Circuit',
@@ -625,7 +702,77 @@ body.headless.brain-open #brainPanel {
     bales: []
   };
 
-  Racer.trackDefs = [circuit, grandLoop, narrows, baleRun, twistedSnake];
+  const intestine = {
+    id: 'intestine',
+    name: 'Intestine',
+    camera: 'follow',
+    cameraSpan: 680,
+    maxSeconds: 26,
+    width: 56,
+    samplesPerSegment: 8,
+    controlPoints: wobblePoints(850, 585, 474, 192, [
+      { amp: 27, freq: 2, phase: 0.43 },
+      { amp: 9, freq: 8, phase: 2.16 },
+      { amp: 14, freq: 12, phase: 3.32 }
+    ]),
+    bales: []
+  };
+
+  const hairball = {
+    id: 'hairball',
+    name: 'Hairball',
+    camera: 'follow',
+    cameraSpan: 680,
+    maxSeconds: 26,
+    width: 56,
+    samplesPerSegment: 8,
+    controlPoints: wobblePoints(850, 585, 474, 208, [
+      { amp: 21, freq: 3, phase: 3.65 },
+      { amp: 13, freq: 8, phase: 2.52 },
+      { amp: 11, freq: 13, phase: 4.92 }
+    ]),
+    bales: []
+  };
+
+  const maelstrom = {
+    id: 'maelstrom',
+    name: 'Maelstrom',
+    camera: 'follow',
+    cameraSpan: 680,
+    maxSeconds: 26,
+    width: 56,
+    samplesPerSegment: 8,
+    controlPoints: wobblePoints(850, 585, 471, 208, [
+      { amp: 26, freq: 5, phase: 5.64 },
+      { amp: 15, freq: 7, phase: 5.98 },
+      { amp: 14, freq: 13, phase: 4.73 }
+    ]),
+    bales: []
+  };
+
+  const mountainPass = {
+    id: 'mountain-pass',
+    name: 'Mountain Pass',
+    camera: 'follow',
+    cameraSpan: 760,
+    maxSeconds: 30,
+    width: 48,
+    samplesPerSegment: 8,
+    controlPoints: switchbackPoints(700, 1000, 140, 8, 120, 25, 240, 220),
+    bales: []
+  };
+
+  Racer.trackDefs = [
+    circuit,
+    grandLoop,
+    narrows,
+    baleRun,
+    twistedSnake,
+    intestine,
+    hairball,
+    maelstrom,
+    mountainPass
+  ];
   Racer.defaultTrackId = 'circuit';
 
   Racer.getTrackDef = function getTrackDef(id) {
