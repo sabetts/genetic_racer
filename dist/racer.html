@@ -241,9 +241,52 @@ select.select:focus {
   bottom: 16px;
   transform: translateX(-50%);
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
   gap: 8px;
   padding: 8px 10px;
+  max-width: calc(100vw - 32px);
+}
+
+.cam-follow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cam-follow input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 84px;
+  height: 4px;
+  border-radius: 3px;
+  background: #24323f;
+  outline: none;
+  cursor: pointer;
+}
+
+.cam-follow input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 1px solid rgba(0, 0, 0, 0.35);
+}
+
+.cam-follow input[type="range"]::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 1px solid rgba(0, 0, 0, 0.35);
 }
 
 button {
@@ -355,6 +398,10 @@ body.headless.brain-open #brainPanel {
     <button id="btnPause" type="button">Pause</button>
     <button id="btnSpeed" type="button">1×</button>
     <button id="btnCamera" type="button">Fit</button>
+    <label class="cam-follow" title="Follow camera smoothness (left = slower)">
+      Cam
+      <input id="camSpeed" type="range" min="0" max="100" step="5" value="20">
+    </label>
     <button id="btnRestart" type="button">Restart</button>
     <button id="btnSave" type="button">Save best</button>
     <button id="btnBrain" type="button">Network</button>
@@ -423,9 +470,14 @@ body.headless.brain-open #brainPanel {
       logicalHeight: 800,
       padding: 52,
       cameraLookAhead: 90,
-      cameraPanRate: 6,
-      cameraZoomRate: 6.5,
+      cameraFollowDefault: 0.2,
+      cameraFollowSmoothSlow: 0.75,
+      cameraFollowSmoothFast: 0.18,
       cameraMaxSpeed: 3200,
+      cameraZoomRate: 4.5,
+      cameraResetSmoothTime: 0.22,
+      cameraResetMaxSpeed: 5200,
+      cameraResetSeconds: 0.8,
       minimapWidth: 248,
       minimapHeight: 156
     }
@@ -2087,7 +2139,12 @@ body.headless.brain-open #brainPanel {
       stepCount: 0,
       mode: 'idle',
       onlyBest: false,
-      cameraMode: options.cameraMode || (options.track && options.track.camera) || 'fit'
+      cameraMode: options.cameraMode || (options.track && options.track.camera) || 'fit',
+      cameraFollow:
+        options.cameraFollow != null
+          ? clamp(options.cameraFollow, 0, 1)
+          : config.render.cameraFollowDefault,
+      runToken: 0
     };
 
     let renderEnabled = options.render !== false;
@@ -2172,6 +2229,7 @@ body.headless.brain-open #brainPanel {
       state.mode = 'evolve';
       lastBrain = null;
       lastBrainKey = '';
+      state.runToken += 1;
       render();
       return evolver.getStats();
     }
@@ -2180,6 +2238,7 @@ body.headless.brain-open #brainPanel {
       if (!evolver) resetEvolution();
       episode = evolver.beginGeneration();
       syncFromEpisode();
+      state.runToken += 1;
       render();
       return episode;
     }
@@ -2315,6 +2374,8 @@ body.headless.brain-open #brainPanel {
         everBest: state.everBest,
         onlyBest: state.onlyBest,
         simTime: state.simTime,
+        cameraFollow: state.cameraFollow,
+        runToken: state.runToken,
         dtSim: options.dtSim,
         dtReal: options.dtReal,
         snapCamera: !!options.snapCamera
@@ -2337,6 +2398,11 @@ body.headless.brain-open #brainPanel {
     function setCameraMode(mode) {
       if (mode !== 'fit' && mode !== 'follow') return;
       state.cameraMode = mode;
+      render();
+    }
+
+    function setCameraFollow(value) {
+      state.cameraFollow = clamp(value, 0, 1);
       render();
     }
 
@@ -2558,6 +2624,7 @@ body.headless.brain-open #brainPanel {
       setAutoNext,
       setOnlyBest,
       setCameraMode,
+      setCameraFollow,
       setTrackById,
       getTracks,
       setInput,
@@ -2619,6 +2686,8 @@ body.headless.brain-open #brainPanel {
       oy: 0,
       centerX: 0,
       centerY: 0,
+      velX: 0,
+      velY: 0,
       visibleW: 0,
       visibleH: 0,
       mode: 'fit',
@@ -2626,7 +2695,9 @@ body.headless.brain-open #brainPanel {
       targetCenterY: 0,
       targetScale: 1,
       panning: false,
-      initialized: false
+      initialized: false,
+      recenter: 0,
+      runToken: -1
     };
     let lastStats = { carsDrawn: 0, width: 0, height: 0, scale: 1 };
 
@@ -2698,45 +2769,85 @@ body.headless.brain-open #brainPanel {
       camera.visibleH = cssHeight / camera.scale;
     }
 
+    function smoothDampAxis(current, target, velocity, smoothTime, maxSpeed, dt) {
+      const time = Math.max(0.0001, smoothTime);
+      const omega = 2 / time;
+      const x = omega * dt;
+      const decay = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+      const maxChange = maxSpeed * time;
+      const change = clamp(current - target, -maxChange, maxChange);
+      const clampedTarget = current - change;
+      const temp = (velocity + omega * change) * dt;
+      let nextVelocity = (velocity - omega * temp) * decay;
+      let output = clampedTarget + (change + temp) * decay;
+      if ((target - current > 0) === output > target) {
+        output = target;
+        nextVelocity = (output - target) / dt;
+      }
+      return { value: output, velocity: nextVelocity };
+    }
+
     function setCamera(track, state) {
       const mode = state.cameraMode || track.camera || 'fit';
       const target = mode === 'fit' ? fitTarget(track) : followTarget(track, state);
 
+      if (state.runToken != null && state.runToken !== camera.runToken) {
+        camera.runToken = state.runToken;
+        if (camera.initialized && mode === 'follow') {
+          camera.recenter = config.render.cameraResetSeconds;
+        }
+      }
+
       const snap = !!state.snapCamera || !camera.initialized;
+      const dt = clamp(Math.max(state.dtSim || 0, state.dtReal || 0), 0, 0.5);
       if (snap) {
         camera.centerX = target.centerX;
         camera.centerY = target.centerY;
         camera.scale = target.scale;
-      } else {
-        const dt = clamp(Math.max(state.dtSim || 0, state.dtReal || 0), 0, 0.5);
-        if (dt > 0) {
-          const posBlend = 1 - Math.exp(-config.render.cameraPanRate * dt);
-          let dx = (target.centerX - camera.centerX) * posBlend;
-          let dy = (target.centerY - camera.centerY) * posBlend;
-          const distance = Math.hypot(dx, dy);
-          const maxStep = config.render.cameraMaxSpeed * dt;
-          if (distance > maxStep && distance > 0) {
-            const scale = maxStep / distance;
-            dx *= scale;
-            dy *= scale;
-          }
-          camera.centerX += dx;
-          camera.centerY += dy;
-
-          const zoomBlend = 1 - Math.exp(-config.render.cameraZoomRate * dt);
-          camera.scale += (target.scale - camera.scale) * zoomBlend;
+        camera.velX = 0;
+        camera.velY = 0;
+        camera.recenter = 0;
+      } else if (dt > 0) {
+        const recentering = camera.recenter > 0 && mode === 'follow';
+        let smoothTime;
+        if (recentering) {
+          smoothTime = config.render.cameraResetSmoothTime;
+        } else {
+          const follow =
+            state.cameraFollow != null ? state.cameraFollow : config.render.cameraFollowDefault;
+          smoothTime =
+            config.render.cameraFollowSmoothSlow +
+            (config.render.cameraFollowSmoothFast - config.render.cameraFollowSmoothSlow) * follow;
         }
+        const maxSpeed = recentering
+          ? config.render.cameraResetMaxSpeed
+          : config.render.cameraMaxSpeed;
+
+        const sx = smoothDampAxis(camera.centerX, target.centerX, camera.velX, smoothTime, maxSpeed, dt);
+        camera.centerX = sx.value;
+        camera.velX = sx.velocity;
+        const sy = smoothDampAxis(camera.centerY, target.centerY, camera.velY, smoothTime, maxSpeed, dt);
+        camera.centerY = sy.value;
+        camera.velY = sy.velocity;
+
+        const zoomBlend = 1 - Math.exp(-config.render.cameraZoomRate * dt);
+        camera.scale += (target.scale - camera.scale) * zoomBlend;
       }
+
+      if (camera.recenter > 0 && dt > 0) camera.recenter = Math.max(0, camera.recenter - dt);
 
       camera.mode = target.mode;
       camera.targetCenterX = target.centerX;
       camera.targetCenterY = target.centerY;
       camera.targetScale = target.scale;
+      const distanceToTarget = Math.hypot(
+        camera.centerX - target.centerX,
+        camera.centerY - target.centerY
+      );
       camera.panning =
-        Math.hypot(camera.centerX - target.centerX, camera.centerY - target.centerY) *
-          camera.scale >
-          1 ||
+        distanceToTarget * camera.scale > 1 ||
         Math.abs(camera.scale - target.scale) > camera.scale * 0.002;
+      if (camera.recenter > 0 && distanceToTarget * camera.scale < 1) camera.recenter = 0;
 
       updateCameraTransform();
       camera.initialized = true;
@@ -2745,6 +2856,9 @@ body.headless.brain-open #brainPanel {
     function resetCamera() {
       camera.initialized = false;
       camera.panning = false;
+      camera.velX = 0;
+      camera.velY = 0;
+      camera.recenter = 0;
     }
 
     function worldPath(loop) {
@@ -3036,6 +3150,9 @@ body.headless.brain-open #brainPanel {
           targetCenterX: camera.targetCenterX,
           targetCenterY: camera.targetCenterY,
           targetScale: camera.targetScale,
+          velX: camera.velX,
+          velY: camera.velY,
+          recenter: camera.recenter,
           panning: camera.panning
         }
       };
@@ -3579,6 +3696,7 @@ body.headless.brain-open #brainPanel {
     pause: el('btnPause'),
     speed: el('btnSpeed'),
     camera: el('btnCamera'),
+    camSpeed: el('camSpeed'),
     restart: el('btnRestart'),
     save: el('btnSave'),
     track: el('selTrack'),
@@ -3846,6 +3964,9 @@ body.headless.brain-open #brainPanel {
   ui.brain.addEventListener('click', () => setBrainOpen(!brainOpen));
   ui.brainAuto.addEventListener('click', toggleAuto);
   ui.camera.addEventListener('click', toggleCamera);
+  ui.camSpeed.addEventListener('input', (e) => {
+    harness.setCameraFollow(Number(e.target.value) / 100);
+  });
   ui.track.addEventListener('change', (e) => applyTrack(e.target.value));
   ui.onlyBest.addEventListener('change', (e) => setOnlyBest(e.target.checked));
 
@@ -3918,6 +4039,7 @@ body.headless.brain-open #brainPanel {
   }
 
   harness.resetEvolution(config.seed);
+  if (ui.camSpeed) ui.camSpeed.value = String(Math.round(harness.state.cameraFollow * 100));
   document.body.classList.add('ready');
   setBrainOpen(brainOpen);
   setMapOpen(mapOpen);

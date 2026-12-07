@@ -56,9 +56,14 @@
       logicalHeight: 800,
       padding: 52,
       cameraLookAhead: 90,
-      cameraPanRate: 6,
-      cameraZoomRate: 6.5,
+      cameraFollowDefault: 0.2,
+      cameraFollowSmoothSlow: 0.75,
+      cameraFollowSmoothFast: 0.18,
       cameraMaxSpeed: 3200,
+      cameraZoomRate: 4.5,
+      cameraResetSmoothTime: 0.22,
+      cameraResetMaxSpeed: 5200,
+      cameraResetSeconds: 0.8,
       minimapWidth: 248,
       minimapHeight: 156
     }

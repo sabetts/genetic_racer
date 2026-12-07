@@ -24,7 +24,12 @@
       stepCount: 0,
       mode: 'idle',
       onlyBest: false,
-      cameraMode: options.cameraMode || (options.track && options.track.camera) || 'fit'
+      cameraMode: options.cameraMode || (options.track && options.track.camera) || 'fit',
+      cameraFollow:
+        options.cameraFollow != null
+          ? clamp(options.cameraFollow, 0, 1)
+          : config.render.cameraFollowDefault,
+      runToken: 0
     };
 
     let renderEnabled = options.render !== false;
@@ -109,6 +114,7 @@
       state.mode = 'evolve';
       lastBrain = null;
       lastBrainKey = '';
+      state.runToken += 1;
       render();
       return evolver.getStats();
     }
@@ -117,6 +123,7 @@
       if (!evolver) resetEvolution();
       episode = evolver.beginGeneration();
       syncFromEpisode();
+      state.runToken += 1;
       render();
       return episode;
     }
@@ -252,6 +259,8 @@
         everBest: state.everBest,
         onlyBest: state.onlyBest,
         simTime: state.simTime,
+        cameraFollow: state.cameraFollow,
+        runToken: state.runToken,
         dtSim: options.dtSim,
         dtReal: options.dtReal,
         snapCamera: !!options.snapCamera
@@ -274,6 +283,11 @@
     function setCameraMode(mode) {
       if (mode !== 'fit' && mode !== 'follow') return;
       state.cameraMode = mode;
+      render();
+    }
+
+    function setCameraFollow(value) {
+      state.cameraFollow = clamp(value, 0, 1);
       render();
     }
 
@@ -495,6 +509,7 @@
       setAutoNext,
       setOnlyBest,
       setCameraMode,
+      setCameraFollow,
       setTrackById,
       getTracks,
       setInput,

@@ -47,6 +47,7 @@
     pause: el('btnPause'),
     speed: el('btnSpeed'),
     camera: el('btnCamera'),
+    camSpeed: el('camSpeed'),
     restart: el('btnRestart'),
     save: el('btnSave'),
     track: el('selTrack'),
@@ -314,6 +315,9 @@
   ui.brain.addEventListener('click', () => setBrainOpen(!brainOpen));
   ui.brainAuto.addEventListener('click', toggleAuto);
   ui.camera.addEventListener('click', toggleCamera);
+  ui.camSpeed.addEventListener('input', (e) => {
+    harness.setCameraFollow(Number(e.target.value) / 100);
+  });
   ui.track.addEventListener('change', (e) => applyTrack(e.target.value));
   ui.onlyBest.addEventListener('change', (e) => setOnlyBest(e.target.checked));
 
@@ -386,6 +390,7 @@
   }
 
   harness.resetEvolution(config.seed);
+  if (ui.camSpeed) ui.camSpeed.value = String(Math.round(harness.state.cameraFollow * 100));
   document.body.classList.add('ready');
   setBrainOpen(brainOpen);
   setMapOpen(mapOpen);

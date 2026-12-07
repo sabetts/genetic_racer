@@ -32,6 +32,8 @@
       oy: 0,
       centerX: 0,
       centerY: 0,
+      velX: 0,
+      velY: 0,
       visibleW: 0,
       visibleH: 0,
       mode: 'fit',
@@ -39,7 +41,9 @@
       targetCenterY: 0,
       targetScale: 1,
       panning: false,
-      initialized: false
+      initialized: false,
+      recenter: 0,
+      runToken: -1
     };
     let lastStats = { carsDrawn: 0, width: 0, height: 0, scale: 1 };
 
@@ -111,45 +115,85 @@
       camera.visibleH = cssHeight / camera.scale;
     }
 
+    function smoothDampAxis(current, target, velocity, smoothTime, maxSpeed, dt) {
+      const time = Math.max(0.0001, smoothTime);
+      const omega = 2 / time;
+      const x = omega * dt;
+      const decay = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+      const maxChange = maxSpeed * time;
+      const change = clamp(current - target, -maxChange, maxChange);
+      const clampedTarget = current - change;
+      const temp = (velocity + omega * change) * dt;
+      let nextVelocity = (velocity - omega * temp) * decay;
+      let output = clampedTarget + (change + temp) * decay;
+      if ((target - current > 0) === output > target) {
+        output = target;
+        nextVelocity = (output - target) / dt;
+      }
+      return { value: output, velocity: nextVelocity };
+    }
+
     function setCamera(track, state) {
       const mode = state.cameraMode || track.camera || 'fit';
       const target = mode === 'fit' ? fitTarget(track) : followTarget(track, state);
 
+      if (state.runToken != null && state.runToken !== camera.runToken) {
+        camera.runToken = state.runToken;
+        if (camera.initialized && mode === 'follow') {
+          camera.recenter = config.render.cameraResetSeconds;
+        }
+      }
+
       const snap = !!state.snapCamera || !camera.initialized;
+      const dt = clamp(Math.max(state.dtSim || 0, state.dtReal || 0), 0, 0.5);
       if (snap) {
         camera.centerX = target.centerX;
         camera.centerY = target.centerY;
         camera.scale = target.scale;
-      } else {
-        const dt = clamp(Math.max(state.dtSim || 0, state.dtReal || 0), 0, 0.5);
-        if (dt > 0) {
-          const posBlend = 1 - Math.exp(-config.render.cameraPanRate * dt);
-          let dx = (target.centerX - camera.centerX) * posBlend;
-          let dy = (target.centerY - camera.centerY) * posBlend;
-          const distance = Math.hypot(dx, dy);
-          const maxStep = config.render.cameraMaxSpeed * dt;
-          if (distance > maxStep && distance > 0) {
-            const scale = maxStep / distance;
-            dx *= scale;
-            dy *= scale;
-          }
-          camera.centerX += dx;
-          camera.centerY += dy;
-
-          const zoomBlend = 1 - Math.exp(-config.render.cameraZoomRate * dt);
-          camera.scale += (target.scale - camera.scale) * zoomBlend;
+        camera.velX = 0;
+        camera.velY = 0;
+        camera.recenter = 0;
+      } else if (dt > 0) {
+        const recentering = camera.recenter > 0 && mode === 'follow';
+        let smoothTime;
+        if (recentering) {
+          smoothTime = config.render.cameraResetSmoothTime;
+        } else {
+          const follow =
+            state.cameraFollow != null ? state.cameraFollow : config.render.cameraFollowDefault;
+          smoothTime =
+            config.render.cameraFollowSmoothSlow +
+            (config.render.cameraFollowSmoothFast - config.render.cameraFollowSmoothSlow) * follow;
         }
+        const maxSpeed = recentering
+          ? config.render.cameraResetMaxSpeed
+          : config.render.cameraMaxSpeed;
+
+        const sx = smoothDampAxis(camera.centerX, target.centerX, camera.velX, smoothTime, maxSpeed, dt);
+        camera.centerX = sx.value;
+        camera.velX = sx.velocity;
+        const sy = smoothDampAxis(camera.centerY, target.centerY, camera.velY, smoothTime, maxSpeed, dt);
+        camera.centerY = sy.value;
+        camera.velY = sy.velocity;
+
+        const zoomBlend = 1 - Math.exp(-config.render.cameraZoomRate * dt);
+        camera.scale += (target.scale - camera.scale) * zoomBlend;
       }
+
+      if (camera.recenter > 0 && dt > 0) camera.recenter = Math.max(0, camera.recenter - dt);
 
       camera.mode = target.mode;
       camera.targetCenterX = target.centerX;
       camera.targetCenterY = target.centerY;
       camera.targetScale = target.scale;
+      const distanceToTarget = Math.hypot(
+        camera.centerX - target.centerX,
+        camera.centerY - target.centerY
+      );
       camera.panning =
-        Math.hypot(camera.centerX - target.centerX, camera.centerY - target.centerY) *
-          camera.scale >
-          1 ||
+        distanceToTarget * camera.scale > 1 ||
         Math.abs(camera.scale - target.scale) > camera.scale * 0.002;
+      if (camera.recenter > 0 && distanceToTarget * camera.scale < 1) camera.recenter = 0;
 
       updateCameraTransform();
       camera.initialized = true;
@@ -158,6 +202,9 @@
     function resetCamera() {
       camera.initialized = false;
       camera.panning = false;
+      camera.velX = 0;
+      camera.velY = 0;
+      camera.recenter = 0;
     }
 
     function worldPath(loop) {
@@ -449,6 +496,9 @@
           targetCenterX: camera.targetCenterX,
           targetCenterY: camera.targetCenterY,
           targetScale: camera.targetScale,
+          velX: camera.velX,
+          velY: camera.velY,
+          recenter: camera.recenter,
           panning: camera.panning
         }
       };

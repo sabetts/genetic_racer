@@ -478,6 +478,7 @@ test('large track follows the leading car with fit/follow camera', { timeout: 12
   const { page, errors } = await openPage('?mode=headless&ui=1&brain=0&track=grand-loop');
   const first = await page.evaluate(() => {
     const h = Racer.harness;
+    h.setCameraFollow(1);
     h.startGeneration();
     h.tick(300);
     Racer.refreshView();
@@ -711,6 +712,7 @@ test('camera pans when the leader changes', { timeout: 120000 }, async () => {
   const { page, errors } = await openPage('?mode=headless&ui=1&brain=0&track=grand-loop');
   const result = await page.evaluate(() => {
     const h = Racer.harness;
+    h.setCameraFollow(1);
     h.startGeneration();
     h.tick(300);
     Racer.refreshView();
@@ -777,6 +779,113 @@ test('camera pans when the leader changes', { timeout: 120000 }, async () => {
   assert.deepEqual(errors, []);
   await page.close();
 });
+test('camera follow dial softens panning and is wired to the slider', { timeout: 120000 }, async () => {
+  const { page, errors } = await openPage('?mode=headless&ui=1&brain=0&track=grand-loop');
+
+  const result = await page.evaluate(() => {
+    const h = Racer.harness;
+
+    function setSlider(value) {
+      const input = document.getElementById('camSpeed');
+      input.value = String(value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+
+    setSlider(0);
+    const followAtZero = h.state.cameraFollow;
+    setSlider(100);
+    const followAtMax = h.state.cameraFollow;
+    setSlider(20);
+
+    function firstFrameMove(follow) {
+      h.setCameraFollow(follow);
+      h.resetEvolution(1234);
+      h.startGeneration();
+      h.tick(1);
+      Racer.refreshView();
+      const before = Racer.renderer.stats.camera;
+      const leader = h.state.cars[h.state.leaderIndex];
+      leader.x += 400;
+      h.render({ dtSim: 1 / 60, dtReal: 1 / 60 });
+      const after = Racer.renderer.stats.camera;
+      return Math.hypot(after.centerX - before.centerX, after.centerY - before.centerY);
+    }
+
+    const slowMove = firstFrameMove(0);
+    const fastMove = firstFrameMove(1);
+    return { followAtZero, followAtMax, slowMove, fastMove };
+  });
+
+  assert.equal(result.followAtZero, 0);
+  assert.equal(result.followAtMax, 1);
+  assert.ok(result.slowMove > 0, `slow move ${result.slowMove}`);
+  assert.ok(
+    result.slowMove < result.fastMove * 0.5,
+    `slow=${result.slowMove} fast=${result.fastMove}`
+  );
+
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('new generation glides the camera back to the start with acceleration and deceleration', { timeout: 120000 }, async () => {
+  const { page, errors } = await openPage('?mode=headless&ui=1&brain=0&track=grand-loop');
+
+  const result = await page.evaluate(() => {
+    const h = Racer.harness;
+    h.setCameraFollow(1);
+    h.resetEvolution(4242);
+    h.startGeneration();
+    h.tick(300);
+    Racer.refreshView();
+    const before = Racer.renderer.stats.camera;
+
+    h.startGeneration();
+    const centers = [];
+    for (let i = 0; i < 96; i++) {
+      h.render({ dtSim: 1 / 60, dtReal: 1 / 60 });
+      const camera = Racer.renderer.stats.camera;
+      centers.push({
+        x: camera.centerX,
+        y: camera.centerY,
+        targetX: camera.targetCenterX,
+        targetY: camera.targetCenterY
+      });
+    }
+
+    const speeds = [];
+    for (let i = 1; i < centers.length; i++) {
+      speeds.push(
+        Math.hypot(centers[i].x - centers[i - 1].x, centers[i].y - centers[i - 1].y)
+      );
+    }
+    const peak = Math.max(...speeds);
+    const peakIndex = speeds.indexOf(peak);
+    const last = centers[centers.length - 1];
+    return {
+      peak,
+      peakIndex,
+      firstAvg: (speeds[0] + speeds[1] + speeds[2]) / 3,
+      lastAvg: (speeds[speeds.length - 1] + speeds[speeds.length - 2] + speeds[speeds.length - 3]) / 3,
+      finalDistance: Math.hypot(last.x - last.targetX, last.y - last.targetY),
+      moved: Math.hypot(last.x - before.centerX, last.y - before.centerY),
+      count: speeds.length
+    };
+  });
+
+  assert.ok(result.moved > 150, `moved ${result.moved}`);
+  assert.ok(
+    result.peakIndex > 2 && result.peakIndex < result.count - 3,
+    `peak at ${result.peakIndex}/${result.count}`
+  );
+  assert.ok(result.firstAvg < result.peak * 0.7, `first ${result.firstAvg} peak ${result.peak}`);
+  assert.ok(result.lastAvg < result.peak * 0.7, `last ${result.lastAvg} peak ${result.peak}`);
+  assert.ok(result.finalDistance < 5, `final distance ${result.finalDistance}`);
+
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('single-file build loads from file:// with no external assets', { timeout: 120000 }, async () => {
   const fileUrl = pathToFileURL(path.join(__dirname, '..', 'dist', 'racer.html')).href + '?mode=headless&brain=1';
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
