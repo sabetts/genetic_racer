@@ -30,6 +30,11 @@ function startServer(options = {}) {
         return;
       }
       if (urlPath === '/') urlPath = '/dist/racer.html';
+      if (urlPath === '/favicon.ico') {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
 
       const filePath = path.resolve(root, '.' + urlPath);
       if (filePath !== root && !filePath.startsWith(root + path.sep)) {

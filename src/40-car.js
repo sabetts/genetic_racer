@@ -22,7 +22,10 @@
       lastRawProgress: 0,
       progress: 0,
       maxProgress: 0,
+      laps: 0,
       lateral: 0,
+      stuckSteps: 0,
+      actions: null,
       sensorAngles: config.sensors.anglesDeg.map((deg) => deg * DEG),
       sensors: new Float32Array(config.sensors.anglesDeg.length).fill(config.sensors.range),
       hidden: false
@@ -82,10 +85,16 @@
       car.progress += delta;
 
       if (car.progress > car.maxProgress) car.maxProgress = car.progress;
-      if (car.progress >= track.totalLength - 1) {
-        car.finished = true;
-        car.progress = track.totalLength;
-        car.maxProgress = track.totalLength;
+      car.laps = Math.floor(car.maxProgress / track.totalLength);
+
+      if (car.speed < 3) {
+        car.stuckSteps++;
+        if (car.stuckSteps > (cc.stuckSeconds || 2.5) / dt) {
+          car.alive = false;
+          car.reason = 'stuck';
+        }
+      } else {
+        car.stuckSteps = 0;
       }
     };
 

@@ -202,6 +202,7 @@
       const parts = [];
       if (state.gen != null) parts.push(`GEN ${state.gen + 1}`);
       if (state.alive != null) parts.push(`ALIVE ${state.alive}`);
+      if (state.bestLaps) parts.push(`LAPS ${state.bestLaps}`);
       if (state.bestFitness != null) parts.push(`BEST ${Math.round(state.bestFitness)}px`);
       if (state.simTime != null) parts.push(`${state.simTime.toFixed(1)}s`);
       ctx.save();
@@ -239,6 +240,7 @@
           for (let i = 0; i < state.cars.length; i++) {
             const car = state.cars[i];
             if (!car || car.hidden) continue;
+            if (state.onlyBest && i !== bestIndex) continue;
             drawCar(car, i === bestIndex, i);
             carsDrawn++;
           }

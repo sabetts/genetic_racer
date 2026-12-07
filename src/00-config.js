@@ -6,7 +6,8 @@
 
     sim: {
       dt: 1 / 60,
-      maxSeconds: 40
+      maxSeconds: 22,
+      decisionEvery: 2
     },
 
     track: {
@@ -49,7 +50,8 @@
       accel: 200,
       brakeDecel: 520,
       drag: 0.5,
-      rolling: 18
+      rolling: 18,
+      stuckSeconds: 2.5
     },
 
     nn: {
@@ -59,7 +61,7 @@
     },
 
     ga: {
-      population: 120,
+      population: 100,
       elite: 2,
       tournament: 4,
       crossoverRate: 0.9,

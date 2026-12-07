@@ -1,0 +1,161 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { loadRacer } = require('./helpers/load');
+
+function clone(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+function setup(overrides) {
+  const Racer = loadRacer();
+  const config = clone(Racer.config);
+  Object.assign(config, overrides || {});
+  const track = Racer.buildTrack(config);
+  return { Racer, config, track };
+}
+
+test('seeded random numbers and hashes are deterministic', () => {
+  const R = loadRacer();
+  const a = R.math.mulberry32(99);
+  const b = R.math.mulberry32(99);
+  for (let i = 0; i < 8; i++) assert.equal(a(), b());
+  assert.notEqual(R.math.hashSeed(1, 2), R.math.hashSeed(1, 3));
+  assert.equal(R.math.hashSeed(4, 5), R.math.hashSeed(4, 5));
+});
+
+test('catmull-rom sampling is closed and passes through the first control point', () => {
+  const R = loadRacer();
+  const pts = R.config.track.controlPoints;
+  const sampled = R.math.sampleCatmullRom(pts, 8);
+  assert.equal(sampled.length, pts.length * 8 * 2);
+  assert.ok(Math.abs(sampled[0] - pts[0][0]) < 1e-9);
+  assert.ok(Math.abs(sampled[1] - pts[0][1]) < 1e-9);
+  const lastX = sampled[sampled.length - 2];
+  const lastY = sampled[sampled.length - 1];
+  assert.ok(Math.hypot(lastX - sampled[0], lastY - sampled[1]) < 40);
+});
+
+test('ray-segment intersection returns distance or infinity', () => {
+  const R = loadRacer();
+  assert.equal(R.math.raySegment(0, 0, 1, 0, 5, -2, 5, 2), 5);
+  assert.equal(R.math.raySegment(0, 0, 1, 0, -5, -2, -5, 2), Infinity);
+  assert.equal(R.math.raySegment(0, 0, 1, 0, 5, 1, 5, 2), Infinity);
+});
+
+test('track geometry, sensors, and progress behave', () => {
+  const { Racer, config, track } = setup();
+  assert.ok(track.count > 100);
+  assert.ok(track.totalLength > 1000);
+  assert.ok(track.bounds.maxX > track.bounds.minX);
+
+  const atStart = track.nearest(track.startX, track.startY, null);
+  assert.ok(atStart.progress < 1);
+  assert.ok(atStart.dist < 1);
+
+  const sideDistance = track.raycast(
+    track.startX,
+    track.startY,
+    track.normalX[0],
+    track.normalY[0],
+    config.sensors.range
+  );
+  assert.ok(sideDistance > track.halfWidth * 0.6, `side distance ${sideDistance}`);
+  assert.ok(sideDistance <= track.halfWidth * 1.4, `side distance ${sideDistance}`);
+
+  const centerWall = track.wallDistanceSq(track.cx[20], track.cy[20], config.car.radius);
+  assert.ok(centerWall > config.car.radius * config.car.radius);
+
+  let previous = -1;
+  for (let i = 0; i < track.count; i += 17) {
+    const near = track.nearest(track.cx[i], track.cy[i], null);
+    assert.ok(near.progress >= previous - 1e-6, `progress ${near.progress} < ${previous}`);
+    previous = near.progress;
+  }
+});
+
+test('neural network shapes, determinism, and output ranges', () => {
+  const { Racer, config } = setup();
+  const sizes = Racer.nn.layerSizes(config);
+  assert.deepEqual(Array.from(sizes), [12, 16, 12, 3]);
+  assert.equal(Racer.nn.inputSize(config), 12);
+  assert.ok(Racer.nn.genomeLength(sizes) > 0);
+
+  const genome = Racer.nn.randomGenome(sizes, Racer.math.mulberry32(5));
+  const genome2 = Racer.nn.randomGenome(sizes, Racer.math.mulberry32(5));
+  assert.deepEqual(Array.from(genome), Array.from(genome2));
+
+  const net = Racer.nn.buildNet(sizes, genome);
+  const input = new Float32Array(12);
+  const outA = Array.from(Racer.nn.forward(net, input));
+  const outB = Array.from(Racer.nn.forward(net, input));
+  assert.equal(outA.length, 3);
+  assert.deepEqual(outA, outB);
+  for (const value of outA) assert.ok(Number.isFinite(value));
+
+  const actions = Racer.nn.actionsFromOutput(outA);
+  assert.ok(actions.steer >= -1 && actions.steer <= 1);
+  assert.ok(actions.throttle >= 0 && actions.throttle <= 1);
+  assert.ok(actions.brake >= 0 && actions.brake <= 1);
+});
+
+test('car spawns inside the track with bounded sensors and accelerates', () => {
+  const { Racer, config, track } = setup();
+  const car = Racer.spawnCar(track, config);
+  assert.equal(car.sensors.length, config.sensors.anglesDeg.length);
+  for (const d of car.sensors) {
+    assert.ok(d > 0 && d <= config.sensors.range, `sensor ${d}`);
+  }
+  assert.equal(car.maxProgress, 0);
+
+  for (let i = 0; i < 60; i++) {
+    car.sense();
+    car.update({ steer: 0, throttle: 1, brake: 0 }, config.sim.dt);
+  }
+  assert.ok(car.alive, `car died: ${car.reason}`);
+  assert.ok(car.speed > 20, `speed ${car.speed}`);
+  assert.ok(car.maxProgress > 10, `progress ${car.maxProgress}`);
+});
+
+test('episode results are deterministic for the same genomes', () => {
+  const { Racer, config, track } = setup();
+  const sizes = Racer.nn.layerSizes(config);
+  const genomes = [
+    Racer.nn.randomGenome(sizes, Racer.math.mulberry32(11)),
+    Racer.nn.randomGenome(sizes, Racer.math.mulberry32(12))
+  ];
+
+  function run() {
+    const ep = Racer.episode.createEpisode({ track, config, genomes, generation: 0, maxSteps: 90 });
+    while (!ep.done) ep.tick(10);
+    return ep.finish().map((r) => ({ fitness: r.fitness, laps: r.laps, time: r.time }));
+  }
+
+  assert.deepEqual(run(), run());
+});
+
+test('genetic algorithm breeds and is reproducible', () => {
+  const { Racer, config, track } = setup();
+  config.ga.population = 16;
+  config.ga.elite = 2;
+  config.ga.tournament = 3;
+  config.sim.maxSeconds = 6;
+
+  const a = Racer.createEvolver({ config, track, seed: 4242 });
+  const b = Racer.createEvolver({ config, track, seed: 4242 });
+
+  const firstA = a.runGeneration();
+  const firstB = b.runGeneration();
+  assert.equal(firstA.bestFitness, firstB.bestFitness);
+  assert.equal(firstA.meanFitness, firstB.meanFitness);
+  assert.deepEqual(Array.from(firstA.bestGenome), Array.from(firstB.bestGenome));
+
+  a.runGeneration();
+  a.runGeneration();
+  assert.equal(a.generation, 3);
+  assert.equal(a.history.length, 3);
+  assert.equal(a.population.length, config.ga.population);
+  assert.ok(a.bestEverFitness >= 0);
+  assert.ok(a.getStats().bestEverGenome.length > 0);
+});

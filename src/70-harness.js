@@ -12,18 +12,23 @@
     const state = {
       track,
       cars: [],
-      gen: null,
+      gen: 0,
       alive: 0,
       bestIndex: -1,
       bestFitness: 0,
+      bestLaps: 0,
       everBest: 0,
       simTime: 0,
       stepCount: 0,
-      mode: 'idle'
+      mode: 'idle',
+      onlyBest: false
     };
 
     let renderEnabled = options.render !== false;
     let manualInput = { steer: 0, throttle: 0, brake: 0 };
+    let evolver = null;
+    let episode = null;
+    let autoNext = true;
 
     function autopilot(car) {
       const lookAhead = 60 + car.speed * 0.45;
@@ -37,7 +42,11 @@
       const ty = track.cy[idx];
       const desired = Math.atan2(ty - car.y, tx - car.x);
       const err = normalizeAngle(desired - car.heading);
-      const steer = clamp((Math.atan2(2 * config.car.wheelBase * Math.sin(err), lookAhead) / config.car.maxSteer), -1, 1);
+      const steer = clamp(
+        Math.atan2(2 * config.car.wheelBase * Math.sin(err), lookAhead) / config.car.maxSteer,
+        -1,
+        1
+      );
 
       const bendIdx = (car.lastIndex + 8) % track.count;
       const bend = Math.abs(
@@ -46,28 +55,125 @@
             Math.atan2(track.tangentY[car.lastIndex], track.tangentX[car.lastIndex])
         )
       );
-      const speedTarget = config.car.maxSpeed * clamp(0.9 - bend * 0.55 - Math.abs(err) * 0.5, 0.22, 0.9);
-      const throttle = car.speed < speedTarget ? 1 : 0;
-      const brake = car.speed > speedTarget * 1.12 ? 0.7 : 0;
-      return { steer, throttle, brake };
+      const speedTarget =
+        config.car.maxSpeed * clamp(0.9 - bend * 0.55 - Math.abs(err) * 0.5, 0.22, 0.9);
+      return {
+        steer,
+        throttle: car.speed < speedTarget ? 1 : 0,
+        brake: car.speed > speedTarget * 1.12 ? 0.7 : 0
+      };
     }
 
-    function refreshStats() {
-      let alive = 0;
-      let best = -1;
-      let bestFit = -Infinity;
-      for (let i = 0; i < state.cars.length; i++) {
-        const car = state.cars[i];
-        if (car.alive && !car.finished) alive++;
-        if (car.maxProgress > bestFit) {
-          bestFit = car.maxProgress;
-          best = i;
-        }
-        if (car.maxProgress > state.everBest) state.everBest = car.maxProgress;
+    function syncFromEpisode() {
+      if (!episode) return;
+      state.gen = episode.generation;
+      state.cars = episode.cars;
+      state.simTime = episode.simTime;
+      state.stepCount = episode.stepCount;
+      state.alive = episode.aliveCount;
+      state.bestIndex = episode.bestIndex;
+      let best = -Infinity;
+      for (let i = 0; i < episode.cars.length; i++) {
+        const p = episode.cars[i].maxProgress;
+        if (p > best) best = p;
+        if (p > state.everBest) state.everBest = p;
       }
-      state.alive = alive;
-      state.bestIndex = best;
-      state.bestFitness = best < 0 ? 0 : bestFit;
+      state.bestFitness = isFinite(best) ? best : 0;
+      const bestCar = episode.cars[episode.bestIndex];
+      state.bestLaps = bestCar ? bestCar.laps || 0 : 0;
+    }
+
+    function resetEvolution(seed) {
+      evolver = Racer.createEvolver({
+        config,
+        track,
+        seed: seed != null ? seed : config.seed
+      });
+      episode = null;
+      state.cars = [];
+      state.gen = 0;
+      state.alive = 0;
+      state.bestIndex = -1;
+      state.bestFitness = 0;
+      state.bestLaps = 0;
+      state.everBest = 0;
+      state.simTime = 0;
+      state.stepCount = 0;
+      state.mode = 'evolve';
+      render();
+      return evolver.getStats();
+    }
+
+    function startGeneration() {
+      if (!evolver) resetEvolution();
+      episode = evolver.beginGeneration();
+      syncFromEpisode();
+      render();
+      return episode;
+    }
+
+    function completeActive() {
+      if (!episode) return null;
+      const summary = evolver.completeGeneration(episode);
+      state.everBest = Math.max(state.everBest, summary.bestFitness);
+      state.bestFitness = summary.bestFitness;
+      state.bestLaps = summary.laps || 0;
+      state.alive = 0;
+      state.cars = [];
+      state.simTime = summary.time;
+      state.stepCount = summary.steps;
+      episode = null;
+      return summary;
+    }
+
+    function tick(count) {
+      count = count == null ? 1 : count;
+      if (state.mode !== 'evolve') {
+        for (let s = 0; s < count; s++) {
+          let active = false;
+          for (let i = 0; i < state.cars.length; i++) {
+            const car = state.cars[i];
+            if (!car.alive || car.finished) continue;
+            active = true;
+            car.sense();
+            const actions = car.controller ? car.controller(car) : manualInput;
+            car.update(actions, dt);
+          }
+          state.stepCount++;
+          state.simTime += dt;
+          if (!active) break;
+        }
+        if (state.mode === 'demo') refreshDemo();
+        return state;
+      }
+
+      if (!episode) startGeneration();
+      let remaining = count;
+      while (remaining > 0) {
+        if (episode.done) {
+          completeActive();
+          if (!autoNext) {
+            return state;
+          }
+          startGeneration();
+        }
+        const before = episode.stepCount;
+        episode.tick(Math.min(remaining, 60));
+        remaining -= Math.max(1, episode.stepCount - before);
+        syncFromEpisode();
+      }
+      return state;
+    }
+
+    function refreshDemo() {
+      const car = state.cars[0];
+      if (car) {
+        state.bestIndex = 0;
+        state.bestFitness = car.maxProgress;
+        state.bestLaps = car.laps || 0;
+        state.everBest = Math.max(state.everBest, car.maxProgress);
+        state.alive = car.alive && !car.finished ? 1 : 0;
+      }
     }
 
     function startDemo() {
@@ -75,45 +181,48 @@
       car.controller = autopilot;
       car.demo = true;
       state.cars = [car];
-      state.gen = null;
+      state.gen = 0;
       state.mode = 'demo';
       state.simTime = 0;
       state.stepCount = 0;
       state.everBest = 0;
-      refreshStats();
+      refreshDemo();
       render();
+      return car;
     }
 
     function startManual() {
       const car = Racer.spawnCar(track, config);
       state.cars = [car];
-      state.gen = null;
+      state.gen = 0;
       state.mode = 'manual';
       state.simTime = 0;
       state.stepCount = 0;
       state.everBest = 0;
-      refreshStats();
+      refreshDemo();
       render();
+      return car;
     }
 
-    function step(count) {
-      count = count == null ? 1 : count;
-      for (let s = 0; s < count; s++) {
-        let any = false;
-        for (let i = 0; i < state.cars.length; i++) {
-          const car = state.cars[i];
-          if (!car.alive || car.finished) continue;
-          any = true;
-          car.sense();
-          const actions = car.controller ? car.controller(car) : manualInput;
-          car.update(actions, dt);
-        }
-        state.stepCount++;
-        state.simTime += dt;
-        if (!any) break;
-      }
-      refreshStats();
+    function stepGeneration() {
+      if (state.mode !== 'evolve') resetEvolution();
+      if (!episode) startGeneration();
+      while (!episode.done) episode.tick(60);
+      const summary = completeActive();
       render();
+      return summary;
+    }
+
+    function runGenerations(count) {
+      if (state.mode !== 'evolve') resetEvolution();
+      if (episode) completeActive();
+      const summaries = [];
+      for (let i = 0; i < count; i++) summaries.push(stepGeneration());
+      return summaries;
+    }
+
+    function runGeneration() {
+      return runGenerations(1)[0];
     }
 
     function render() {
@@ -122,16 +231,27 @@
         track,
         cars: state.cars,
         bestIndex: state.bestIndex,
-        gen: state.gen,
+        gen: state.mode === 'evolve' ? state.gen : null,
         alive: state.alive,
         bestFitness: state.bestFitness,
+        bestLaps: state.bestLaps,
         everBest: state.everBest,
+        onlyBest: state.onlyBest,
         simTime: state.simTime
       });
     }
 
     function setRenderEnabled(enabled) {
       renderEnabled = !!enabled;
+    }
+
+    function setOnlyBest(value) {
+      state.onlyBest = !!value;
+      render();
+    }
+
+    function setAutoNext(enabled) {
+      autoNext = !!enabled;
     }
 
     function setInput(input) {
@@ -158,6 +278,8 @@
         progress: car.progress,
         maxProgress: car.maxProgress,
         lateral: car.lateral,
+        laps: car.laps || 0,
+        lastIndex: car.lastIndex,
         sensors: Array.from(car.sensors),
         sensorAngles: car.sensorAngles.slice()
       };
@@ -167,18 +289,31 @@
       return state.cars.map(carSnapshot);
     }
 
-    function snapshot() {
+    function getStats() {
+      const stats = evolver ? evolver.getStats() : null;
       return {
         mode: state.mode,
-        gen: state.gen,
+        generation: state.gen,
         alive: state.alive,
-        bestIndex: state.bestIndex,
         bestFitness: state.bestFitness,
-        everBest: state.everBest,
+        bestLaps: state.bestLaps,
+        everBest: stats ? stats.bestEverFitness : state.everBest,
+        everBestGeneration: stats ? stats.bestEverGeneration : -1,
         simTime: state.simTime,
         stepCount: state.stepCount,
-        cars: getCars()
+        episodeProgress: episode ? episode.stepCount / episode.maxSteps : 0,
+        episodeDone: episode ? episode.done : true,
+        history: stats ? stats.history : [],
+        bestEverGenome: stats ? stats.bestEverGenome : null
       };
+    }
+
+    function getHistory() {
+      return evolver ? evolver.getStats().history : [];
+    }
+
+    function getBestGenome() {
+      return evolver && evolver.bestEverGenome ? Array.from(evolver.bestEverGenome) : null;
     }
 
     function getTrackInfo() {
@@ -192,22 +327,43 @@
       };
     }
 
-    startDemo();
+    function snapshot() {
+      return Object.assign({ cars: getCars(), track: getTrackInfo() }, getStats());
+    }
+
+    resetEvolution();
 
     return {
       state,
       config,
       track,
-      startDemo,
-      startManual,
-      step,
+      resetEvolution,
+      startGeneration,
+      completeActive,
+      stepGeneration,
+      runGeneration,
+      runGenerations,
+      tick,
       render,
       setRenderEnabled,
+      setAutoNext,
+      setOnlyBest,
       setInput,
       getCars,
+      getStats,
+      getHistory,
+      getBestGenome,
       getTrackInfo,
       snapshot,
-      autopilot
+      startDemo,
+      startManual,
+      autopilot,
+      get episode() {
+        return episode;
+      },
+      get evolver() {
+        return evolver;
+      }
     };
   }
 

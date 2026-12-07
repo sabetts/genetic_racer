@@ -1,0 +1,269 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { chromium } = require('playwright');
+const { pathToFileURL } = require('url');
+const { startServer } = require('../scripts/serve');
+
+const RACER_SENSOR_RANGE = 180;
+const ARTIFACTS = path.join(__dirname, '..', 'artifacts');
+fs.mkdirSync(ARTIFACTS, { recursive: true });
+
+let server;
+let browser;
+let baseUrl;
+
+test.before(async () => {
+  const started = await startServer({ port: 0 });
+  server = started.server;
+  baseUrl = started.url;
+  browser = await chromium.launch();
+});
+
+test.after(async () => {
+  if (browser) await browser.close();
+  if (server) server.close();
+});
+
+async function openPage() {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.stack || error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+  await page.goto(`${baseUrl}/dist/dev.html?mode=headless`, { waitUntil: 'load' });
+  await page.waitForFunction(() => window.Racer && window.Racer.ready);
+  return { page, errors };
+}
+
+async function canvasStats(page) {
+  return page.evaluate(() => {
+    const canvas = document.getElementById('stage');
+    const ctx = canvas.getContext('2d');
+    const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const colors = new Set();
+    let nonBg = 0;
+    let samples = 0;
+    let checksum = 0;
+    for (let i = 0; i < data.length; i += 4 * 97) {
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      colors.add((r >> 3) + ',' + (g >> 3) + ',' + (b >> 3));
+      if (r + g + b > 90) nonBg++;
+      checksum = (checksum * 31 + r * 3 + g * 5 + b * 7) >>> 0;
+      samples++;
+    }
+    return {
+      width,
+      height,
+      colors: colors.size,
+      nonBgFraction: samples ? nonBg / samples : 0,
+      checksum
+    };
+  });
+}
+
+test('page boots headless and renders the track', async () => {
+  const { page, errors } = await openPage();
+  const info = await page.evaluate(() => {
+    const h = Racer.harness;
+    const t = h.getTrackInfo();
+    return {
+      ready: Racer.ready,
+      headlessClass: document.body.classList.contains('headless'),
+      count: t.count,
+      totalLength: t.totalLength,
+      centerline: t.centerline.length,
+      bounds: t.bounds,
+      stats: Racer.renderer.stats,
+      cars: h.getCars().length
+    };
+  });
+
+  assert.equal(info.ready, true);
+  assert.equal(info.headlessClass, true);
+  assert.ok(info.count > 100);
+  assert.ok(info.totalLength > 1000);
+  assert.equal(info.centerline, info.count);
+  assert.ok(info.bounds.maxX > info.bounds.minX);
+  assert.ok(info.stats.width > 0 && info.stats.height > 0);
+  assert.equal(info.cars, 0);
+
+  const pixels = await canvasStats(page);
+  assert.ok(pixels.colors > 25, `colors ${pixels.colors}`);
+  assert.ok(pixels.nonBgFraction > 0.02, `nonBg ${pixels.nonBgFraction}`);
+  await page.screenshot({ path: path.join(ARTIFACTS, 'e2e-track.png') });
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('seeded generations are deterministic', { timeout: 120000 }, async () => {
+  const { page, errors } = await openPage();
+  const run = () =>
+    page.evaluate(() => {
+      const h = Racer.harness;
+      h.resetEvolution(1234);
+      return h.runGenerations(2).map((r) => ({
+        generation: r.generation,
+        bestFitness: r.bestFitness,
+        meanFitness: r.meanFitness,
+        time: r.time,
+        laps: r.laps
+      }));
+    });
+
+  const first = await run();
+  const second = await run();
+
+  assert.equal(first.length, 2);
+  assert.equal(first[0].generation, 0);
+  assert.equal(first[1].generation, 1);
+  for (const row of first) {
+    assert.ok(Number.isFinite(row.bestFitness) && row.bestFitness >= 0);
+    assert.ok(Number.isFinite(row.meanFitness) && row.meanFitness >= 0);
+  }
+  assert.deepEqual(first, second);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('live episode exposes sensor and progress data and renders motion', async () => {
+  const { page, errors } = await openPage();
+  const before = await canvasStats(page);
+  const data = await page.evaluate(() => {
+    const h = Racer.harness;
+    h.resetEvolution(777);
+    h.startGeneration();
+    h.tick(240);
+    h.render();
+    const snap = h.snapshot();
+    return {
+      gen: snap.generation,
+      alive: snap.alive,
+      bestFitness: snap.bestFitness,
+      bestLaps: snap.bestLaps,
+      carCount: snap.cars.length,
+      renderStats: Racer.renderer.stats,
+      cars: snap.cars.slice(0, 12).map((c) => ({
+        x: c.x,
+        y: c.y,
+        speed: c.speed,
+        maxProgress: c.maxProgress,
+        sensors: c.sensors,
+        alive: c.alive
+      }))
+    };
+  });
+  const after = await canvasStats(page);
+
+  assert.equal(data.carCount, 100);
+  assert.ok(data.alive > 0);
+  assert.ok(data.bestFitness > 50);
+  assert.ok(data.renderStats.carsDrawn > 0);
+  assert.equal(after.width, 1280 * (await page.evaluate(() => window.devicePixelRatio || 1)));
+  assert.ok(after.colors > 25);
+  assert.notEqual(before.checksum, after.checksum, 'canvas should change after stepping');
+
+  for (const car of data.cars) {
+    assert.ok(Number.isFinite(car.x) && Number.isFinite(car.y));
+    assert.ok(Number.isFinite(car.speed) && car.speed >= 0);
+    assert.ok(Number.isFinite(car.maxProgress) && car.maxProgress >= 0);
+    assert.equal(car.sensors.length, 7);
+    for (const sensor of car.sensors) {
+      assert.ok(sensor > 0 && sensor <= RACER_SENSOR_RANGE, `sensor ${sensor}`);
+    }
+  }
+
+  await page.screenshot({ path: path.join(ARTIFACTS, 'e2e-episode.png') });
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+
+test('training improves the best distance and produces a best-only frame', { timeout: 180000 }, async () => {
+  const { page, errors } = await openPage();
+  const training = await page.evaluate(() => {
+    const h = Racer.harness;
+    h.resetEvolution(20261207);
+    const runs = h.runGenerations(8);
+    const stats = h.getStats();
+    return {
+      runs: runs.map((r) => ({ generation: r.generation, bestFitness: r.bestFitness })),
+      history: stats.history.length,
+      genomeLength: stats.bestEverGenome.length,
+      first: runs[0].bestFitness,
+      last: runs[runs.length - 1].bestFitness
+    };
+  });
+
+  assert.equal(training.history, 8);
+  assert.ok(training.genomeLength > 0);
+  assert.ok(training.last >= training.first, `last ${training.last} < first ${training.first}`);
+
+  const bestOnly = await page.evaluate(() => {
+    const h = Racer.harness;
+    h.setOnlyBest(true);
+    h.startGeneration();
+    h.tick(300);
+    h.render();
+    return Racer.renderer.stats.carsDrawn;
+  });
+  assert.equal(bestOnly, 1);
+
+  const pixels = await canvasStats(page);
+  assert.ok(pixels.colors > 25);
+  await page.screenshot({ path: path.join(ARTIFACTS, 'e2e-best.png') });
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('single-file build loads from file:// with no external assets', { timeout: 120000 }, async () => {
+  const fileUrl = pathToFileURL(path.join(__dirname, '..', 'dist', 'racer.html')).href + '?mode=headless';
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const errors = [];
+  const failures = [];
+  page.on('pageerror', (error) => errors.push(error.stack || error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+  page.on('requestfailed', (request) => failures.push(request.url()));
+
+  await page.goto(fileUrl, { waitUntil: 'load' });
+  await page.waitForFunction(() => window.Racer && window.Racer.ready);
+
+  const info = await page.evaluate(() => ({
+    scripts: document.querySelectorAll('script[src]').length,
+    stylesheets: document.querySelectorAll('link[rel="stylesheet"]').length,
+    inlineScripts: document.querySelectorAll('script:not([src])').length,
+    headless: document.body.classList.contains('headless'),
+    totalLength: Racer.track.totalLength
+  }));
+  assert.equal(info.scripts, 0);
+  assert.equal(info.stylesheets, 0);
+  assert.ok(info.inlineScripts > 0);
+  assert.equal(info.headless, true);
+  assert.ok(info.totalLength > 1000);
+
+  const best = await page.evaluate(() => {
+    const h = Racer.harness;
+    h.resetEvolution(9);
+    const summary = h.runGeneration();
+    h.startGeneration();
+    h.tick(180);
+    h.render();
+    return summary.bestFitness;
+  });
+  assert.ok(Number.isFinite(best) && best >= 0);
+
+  const pixels = await canvasStats(page);
+  assert.ok(pixels.colors > 25);
+  await page.screenshot({ path: path.join(ARTIFACTS, 'e2e-single-file.png') });
+  assert.deepEqual(failures, []);
+  assert.deepEqual(errors, []);
+  await page.close();
+});

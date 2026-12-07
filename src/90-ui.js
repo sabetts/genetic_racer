@@ -5,41 +5,219 @@
   const headless = params.get('mode') === 'headless';
   if (headless) document.body.classList.add('headless');
 
+  const config = Racer.config;
   const canvas = document.getElementById('stage');
-  const renderer = Racer.createRenderer(canvas, Racer.config);
-  const track = Racer.buildTrack(Racer.config);
-  const harness = Racer.createHarness({ config: Racer.config, track, renderer });
+  const spark = document.getElementById('spark');
+  const renderer = Racer.createRenderer(canvas, config);
+  const track = Racer.buildTrack(config);
+  const harness = Racer.createHarness({ config, track, renderer });
 
   Racer.track = track;
   Racer.renderer = renderer;
   Racer.harness = harness;
 
-  const dt = Racer.config.sim.dt;
+  const el = (id) => document.getElementById(id);
+  const ui = {
+    gen: el('hudGen'),
+    alive: el('hudAlive'),
+    best: el('hudBest'),
+    ever: el('hudEver'),
+    time: el('hudTime'),
+    pause: el('btnPause'),
+    speed: el('btnSpeed'),
+    restart: el('btnRestart'),
+    save: el('btnSave'),
+    onlyBest: el('chkBest')
+  };
+
+  const speeds = [1, 2, 4, 8, 16];
+  let speedIndex = 0;
   let paused = headless;
-  let accumulator = 0;
+  let restartSeed = config.seed;
   let lastTime = performance.now();
+  let lastDom = 0;
+  let accumulator = 0;
+  let sparkKey = '';
+
+  function fmtDistance(px) {
+    return `${Math.round(px)} px`;
+  }
+
+  function updateDom() {
+    const st = harness.state;
+    const evolver = harness.evolver;
+    const ever = evolver ? evolver.bestEverFitness : 0;
+    ui.gen.textContent = st.mode === 'evolve' ? String(st.gen + 1) : '—';
+    ui.alive.textContent = String(st.alive) + ' / ' + config.ga.population;
+    ui.best.textContent =
+      fmtDistance(st.bestFitness) + (st.bestLaps ? `  (${st.bestLaps} lap${st.bestLaps === 1 ? '' : 's'})` : '');
+    ui.ever.textContent =
+      isFinite(ever) && ever > 0
+        ? `${fmtDistance(ever)}  (g${(evolver.bestEverGeneration ?? 0) + 1})`
+        : '—';
+    ui.time.textContent = st.simTime.toFixed(1) + ' s';
+    ui.pause.textContent = paused ? 'Resume' : 'Pause';
+    ui.speed.textContent = `${speeds[speedIndex]}×`;
+    drawSpark();
+  }
+
+  function drawSpark() {
+    if (!spark) return;
+    const ctx = spark.getContext('2d');
+    const w = spark.width;
+    const h = spark.height;
+    const evolver = harness.evolver;
+    const history = evolver ? evolver.history : [];
+    const key = history.length + ':' + (history.length ? Math.round(history[history.length - 1].bestFitness) : 0);
+    if (key === sparkKey) return;
+    sparkKey = key;
+
+    ctx.clearRect(0, 0, w, h);
+    if (history.length < 2) {
+      ctx.fillStyle = 'rgba(143, 161, 179, 0.55)';
+      ctx.font = '11px "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('fitness per generation', 2, h / 2);
+      return;
+    }
+
+    let max = 1;
+    for (const hrow of history) {
+      max = Math.max(max, hrow.bestFitness, hrow.meanFitness);
+    }
+    const xAt = (i) => (i / (history.length - 1)) * (w - 4) + 2;
+    const yAt = (v) => h - 3 - (v / max) * (h - 8);
+
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(86, 214, 168, 0.55)';
+    ctx.beginPath();
+    history.forEach((row, i) => {
+      const x = xAt(i);
+      const y = yAt(row.meanFitness);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+
+    ctx.lineWidth = 1.75;
+    ctx.strokeStyle = '#ffd34d';
+    ctx.beginPath();
+    history.forEach((row, i) => {
+      const x = xAt(i);
+      const y = yAt(row.bestFitness);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+
+    const last = history[history.length - 1];
+    ctx.fillStyle = '#ffd34d';
+    ctx.beginPath();
+    ctx.arc(xAt(history.length - 1), yAt(last.bestFitness), 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function setPaused(value) {
+    paused = !!value;
+    lastTime = performance.now();
+    accumulator = 0;
+    updateDom();
+  }
+
+  function cycleSpeed(direction) {
+    speedIndex = (speedIndex + (direction < 0 ? speeds.length - 1 : 1)) % speeds.length;
+    updateDom();
+  }
+
+  function restart() {
+    restartSeed = (Math.imul(restartSeed, 1664525) + 1013904223) >>> 0;
+    harness.resetEvolution(restartSeed);
+    sparkKey = '';
+    setPaused(false);
+  }
+
+  function saveBest() {
+    const genome = harness.getBestGenome();
+    if (!genome) return;
+    const evolver = harness.evolver;
+    const payload = {
+      version: 1,
+      seed: restartSeed,
+      generation: evolver ? evolver.bestEverGeneration : null,
+      sizes: Racer.nn.layerSizes(config),
+      sensors: config.sensors,
+      genome
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'racer-best-brain.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function setOnlyBest(value) {
+    ui.onlyBest.checked = value;
+    harness.setOnlyBest(value);
+  }
+
+  ui.pause.addEventListener('click', () => setPaused(!paused));
+  ui.speed.addEventListener('click', () => cycleSpeed(1));
+  ui.restart.addEventListener('click', restart);
+  ui.save.addEventListener('click', saveBest);
+  ui.onlyBest.addEventListener('change', (e) => setOnlyBest(e.target.checked));
+
+  window.addEventListener('keydown', (event) => {
+    if (event.target && /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) return;
+    const key = event.key;
+    if (event.code === 'Space') {
+      event.preventDefault();
+      setPaused(!paused);
+    } else if (key === '+' || key === '=') {
+      cycleSpeed(1);
+    } else if (key === '-') {
+      cycleSpeed(-1);
+    } else if (key === 'r' || key === 'R') {
+      restart();
+    } else if (key === 'b' || key === 'B') {
+      setOnlyBest(!ui.onlyBest.checked);
+    }
+  });
 
   function frame(now) {
     const elapsed = Math.min(0.1, (now - lastTime) / 1000);
     lastTime = now;
+
     if (!paused) {
-      accumulator += elapsed;
-      let guard = 0;
-      while (accumulator >= dt && guard++ < 8) {
-        harness.step(1);
-        accumulator -= dt;
-        const car = harness.state.cars[0];
-        if (harness.state.mode === 'demo' && car && (!car.alive || car.finished)) {
-          harness.startDemo();
-          accumulator = 0;
-          break;
-        }
+      accumulator += elapsed * speeds[speedIndex];
+      const budget = Math.ceil(speeds[speedIndex] * 3) + 8;
+      let steps = 0;
+      while (accumulator >= config.sim.dt && steps < budget) {
+        harness.tick(1);
+        accumulator -= config.sim.dt;
+        steps++;
       }
+      if (accumulator > config.sim.dt * 4) accumulator = config.sim.dt * 4;
+    }
+
+    harness.render();
+    if (now - lastDom > 100) {
+      lastDom = now;
+      updateDom();
     }
     requestAnimationFrame(frame);
   }
 
+  harness.resetEvolution(config.seed);
   document.body.classList.add('ready');
+  updateDom();
   Racer.ready = true;
-  requestAnimationFrame(frame);
+
+  if (!headless) {
+    requestAnimationFrame(frame);
+  }
 })(typeof globalThis !== 'undefined' ? (globalThis.Racer = globalThis.Racer || {}) : this);
