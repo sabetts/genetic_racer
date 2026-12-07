@@ -7,9 +7,12 @@
 
   const canvas = document.getElementById('stage');
   const renderer = Racer.createRenderer(canvas, Racer.config);
+  const track = Racer.buildTrack(Racer.config);
 
-  renderer.draw({ note: 'scaffold ok' });
+  renderer.draw({ track, note: 'track only' });
   document.body.classList.add('ready');
 
+  Racer.track = track;
+  Racer.renderer = renderer;
   Racer.ready = true;
 })(typeof globalThis !== 'undefined' ? (globalThis.Racer = globalThis.Racer || {}) : this);
