@@ -263,7 +263,6 @@
   function toggleCamera() {
     harness.setCameraMode(harness.state.cameraMode === 'follow' ? 'fit' : 'follow');
     updateTrackUi();
-    refreshView();
   }
 
   function cycleSpeed(direction) {
@@ -347,19 +346,19 @@
     const elapsed = Math.min(0.1, (now - lastTime) / 1000);
     lastTime = now;
 
+    let simSteps = 0;
     if (!paused) {
       accumulator += elapsed * speeds[speedIndex];
       const budget = Math.ceil(speeds[speedIndex] * 3) + 8;
-      let steps = 0;
-      while (accumulator >= config.sim.dt && steps < budget) {
+      while (accumulator >= config.sim.dt && simSteps < budget) {
         harness.tick(1);
         accumulator -= config.sim.dt;
-        steps++;
+        simSteps++;
       }
       if (accumulator > config.sim.dt * 4) accumulator = config.sim.dt * 4;
     }
 
-    harness.render();
+    harness.render({ dtSim: simSteps * config.sim.dt, dtReal: elapsed });
     drawBrain();
     drawMap();
     if (now - lastDom > 100) {
@@ -370,7 +369,7 @@
   }
 
   function refreshView() {
-    harness.render();
+    harness.render({ snapCamera: true });
     drawBrain(true);
     drawMap(true);
     updateDom();

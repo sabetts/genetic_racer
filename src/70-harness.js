@@ -235,7 +235,8 @@
       return runGenerations(1)[0];
     }
 
-    function render() {
+    function render(options) {
+      options = options || {};
       if (!renderEnabled) return null;
       return renderer.draw({
         track,
@@ -250,7 +251,10 @@
         bestLaps: state.bestLaps,
         everBest: state.everBest,
         onlyBest: state.onlyBest,
-        simTime: state.simTime
+        simTime: state.simTime,
+        dtSim: options.dtSim,
+        dtReal: options.dtReal,
+        snapCamera: !!options.snapCamera
       });
     }
 
@@ -346,6 +350,7 @@
         alive: state.alive,
         leaderIndex: state.leaderIndex,
         cameraMode: state.cameraMode,
+        camera: renderer && renderer.stats ? renderer.stats.camera : null,
         baleCount: track.baleCount,
         minWidth: track.minWidth,
         maxWidth: track.maxWidth,

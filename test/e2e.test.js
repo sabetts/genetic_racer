@@ -548,21 +548,46 @@ test('large track follows the leading car with fit/follow camera', { timeout: 12
   await page.keyboard.press('c');
   const fit = await page.evaluate(() => {
     const h = Racer.harness;
-    const camera = Racer.renderer.stats.camera;
-    const info = h.getTrackInfo();
+    const start = Racer.renderer.stats.camera;
+    h.render({ dtSim: 1 / 60, dtReal: 1 / 60 });
+    const oneFrame = Racer.renderer.stats.camera;
+    for (let i = 0; i < 120; i++) h.render({ dtSim: 1 / 60, dtReal: 1 / 60 });
+    const end = Racer.renderer.stats.camera;
     return {
       mode: h.state.cameraMode,
-      camera,
       label: document.getElementById('btnCamera').textContent,
-      bounds: info.bounds
+      start,
+      oneFrame,
+      end,
+      bounds: h.getTrackInfo().bounds
     };
   });
   assert.equal(fit.mode, 'fit');
   assert.equal(fit.label, 'Fit');
-  assert.equal(fit.camera.mode, 'fit');
-  assert.ok(fit.camera.visibleW >= fit.bounds.maxX - fit.bounds.minX);
-  assert.ok(fit.camera.visibleH >= fit.bounds.maxY - fit.bounds.minY);
+  assert.equal(fit.start.panning, true);
+  assert.equal(fit.oneFrame.mode, 'fit');
+  assert.ok(fit.oneFrame.scale < fit.start.scale, `zoom should start easing: start= one= end=`);
+  assert.ok(fit.oneFrame.scale > fit.end.scale, 'first frame should not snap');
+  assert.equal(fit.end.panning, false);
+  assert.ok(fit.end.visibleW >= fit.bounds.maxX - fit.bounds.minX);
+  assert.ok(fit.end.visibleH >= fit.bounds.maxY - fit.bounds.minY);
   await page.screenshot({ path: path.join(ARTIFACTS, 'e2e-grand-fit.png') });
+
+  const snappedBack = await page.evaluate(() => {
+    const h = Racer.harness;
+    h.setCameraMode('follow');
+    Racer.refreshView();
+    const camera = Racer.renderer.stats.camera;
+    const leader = h.state.cars[h.state.leaderIndex];
+    return {
+      mode: h.state.cameraMode,
+      panning: camera.panning,
+      offset: Math.hypot(camera.centerX - leader.x, camera.centerY - leader.y)
+    };
+  });
+  assert.equal(snappedBack.mode, 'follow');
+  assert.equal(snappedBack.panning, false);
+  assert.ok(snappedBack.offset < 260);
 
   assert.deepEqual(errors, []);
   await page.close();
@@ -599,6 +624,7 @@ test('track selector switches layouts and resets the run', { timeout: 120000 }, 
   assert.equal(narrows.warnings, 0);
 
   await page.keyboard.press('c');
+  await page.evaluate(() => Racer.refreshView());
   await page.screenshot({ path: path.join(ARTIFACTS, 'e2e-narrows-fit.png') });
 
   await page.selectOption('#selTrack', 'bale-run');
@@ -671,6 +697,76 @@ test('rectangular bales render on the track', { timeout: 120000 }, async () => {
   await page.close();
 });
 
+test('camera pans when the leader changes', { timeout: 120000 }, async () => {
+  const { page, errors } = await openPage('?mode=headless&ui=1&brain=0&track=grand-loop');
+  const result = await page.evaluate(() => {
+    const h = Racer.harness;
+    h.startGeneration();
+    h.tick(300);
+    Racer.refreshView();
+
+    const oldIndex = h.state.leaderIndex;
+    const oldCar = h.state.cars[oldIndex];
+    let farIndex = -1;
+    let farDistance = -1;
+    for (let i = 0; i < h.state.cars.length; i++) {
+      const car = h.state.cars[i];
+      if (!car.alive || i === oldIndex) continue;
+      const distance = Math.hypot(car.x - oldCar.x, car.y - oldCar.y);
+      if (distance > farDistance) {
+        farDistance = distance;
+        farIndex = i;
+      }
+    }
+    h.state.cars[farIndex].maxProgress = oldCar.maxProgress + 1000;
+    oldCar.alive = false;
+    h.tick(1);
+
+    const newIndex = h.state.leaderIndex;
+    const before = Racer.renderer.stats.camera;
+    h.render({ dtSim: 1 / 60, dtReal: 1 / 60 });
+    const firstFrame = Racer.renderer.stats.camera;
+    for (let i = 0; i < 120; i++) h.render({ dtSim: 1 / 60, dtReal: 1 / 60 });
+    const end = Racer.renderer.stats.camera;
+
+    return {
+      oldIndex,
+      newIndex,
+      leaderChangeDistance: farDistance,
+      before,
+      firstFrame,
+      end
+    };
+  });
+
+  assert.notEqual(result.newIndex, result.oldIndex);
+  assert.ok(result.leaderChangeDistance > 100, `leader distance ${result.leaderChangeDistance}`);
+  assert.equal(result.before.panning, false);
+  assert.equal(result.firstFrame.panning, true);
+  assert.ok(
+    Math.hypot(
+      result.firstFrame.centerX - result.before.centerX,
+      result.firstFrame.centerY - result.before.centerY
+    ) > 0.5
+  );
+  assert.ok(
+    Math.hypot(
+      result.firstFrame.centerX - result.end.targetCenterX,
+      result.firstFrame.centerY - result.end.targetCenterY
+    ) > 2,
+    'first frame should not snap to the new leader'
+  );
+  assert.equal(result.end.panning, false);
+  assert.ok(
+    Math.hypot(
+      result.end.centerX - result.end.targetCenterX,
+      result.end.centerY - result.end.targetCenterY
+    ) < 2
+  );
+
+  assert.deepEqual(errors, []);
+  await page.close();
+});
 test('single-file build loads from file:// with no external assets', { timeout: 120000 }, async () => {
   const fileUrl = pathToFileURL(path.join(__dirname, '..', 'dist', 'racer.html')).href + '?mode=headless&brain=1';
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });

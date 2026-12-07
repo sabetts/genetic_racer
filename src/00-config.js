@@ -56,6 +56,9 @@
       logicalHeight: 800,
       padding: 52,
       cameraLookAhead: 90,
+      cameraPanRate: 6,
+      cameraZoomRate: 6.5,
+      cameraMaxSpeed: 3200,
       minimapWidth: 248,
       minimapHeight: 156
     }

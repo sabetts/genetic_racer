@@ -2,6 +2,7 @@
   'use strict';
 
   const TAU = Math.PI * 2;
+  const { clamp } = Racer.math;
   const COLORS = {
     bg0: '#0b1117',
     bg1: '#0d151c',
@@ -34,6 +35,10 @@
       visibleW: 0,
       visibleH: 0,
       mode: 'fit',
+      targetCenterX: 0,
+      targetCenterY: 0,
+      targetScale: 1,
+      panning: false,
       initialized: false
     };
     let lastStats = { carsDrawn: 0, width: 0, height: 0, scale: 1 };
@@ -46,7 +51,7 @@
       canvas.height = Math.max(1, Math.round(cssHeight * dpr));
     }
 
-    function fitCamera(track) {
+    function fitTarget(track) {
       const bounds = track.bounds;
       const bw = bounds.maxX - bounds.minX;
       const bh = bounds.maxY - bounds.minY;
@@ -55,67 +60,104 @@
         (cssWidth - pad * 2) / Math.max(1, bw),
         (cssHeight - pad * 2) / Math.max(1, bh)
       );
-      camera.scale = scale;
-      camera.ox = (cssWidth - bw * scale) / 2 - bounds.minX * scale;
-      camera.oy = (cssHeight - bh * scale) / 2 - bounds.minY * scale;
-      camera.centerX = (bounds.minX + bounds.maxX) / 2;
-      camera.centerY = (bounds.minY + bounds.maxY) / 2;
-      camera.visibleW = cssWidth / scale;
-      camera.visibleH = cssHeight / scale;
-      camera.mode = 'fit';
-      camera.initialized = true;
+      return {
+        mode: 'fit',
+        centerX: (bounds.minX + bounds.maxX) / 2,
+        centerY: (bounds.minY + bounds.maxY) / 2,
+        scale
+      };
     }
 
-    function setCamera(track, state) {
-      const mode = state.cameraMode || track.camera || 'fit';
-      if (mode === 'fit') {
-        fitCamera(track);
-        return;
-      }
-
+    function followTarget(track, state) {
       const leaderIndex =
         state.leaderIndex != null && state.leaderIndex >= 0
           ? state.leaderIndex
           : state.bestIndex;
       const car = state.cars && leaderIndex >= 0 ? state.cars[leaderIndex] : null;
-      if (!car) {
-        if (!camera.initialized || camera.mode !== 'follow') {
-          const span = track.cameraSpan || 700;
-          const scale = Math.min(cssWidth, cssHeight) / span;
-          const look = config.render.cameraLookAhead;
-          const tx = track.startX + Math.cos(track.startHeading) * look;
-          const ty = track.startY + Math.sin(track.startHeading) * look;
-          camera.scale = scale;
-          camera.ox = cssWidth / 2 - tx * scale;
-          camera.oy = cssHeight / 2 - ty * scale;
-          camera.centerX = tx;
-          camera.centerY = ty;
-          camera.visibleW = cssWidth / scale;
-          camera.visibleH = cssHeight / scale;
-          camera.mode = 'follow';
-          camera.initialized = true;
-        }
-        return;
-      }
-
       const span = track.cameraSpan || 700;
       const scale = Math.min(cssWidth, cssHeight) / span;
+
+      if (!car) {
+        if (camera.initialized && camera.mode === 'follow') {
+          return {
+            mode: 'follow',
+            centerX: camera.targetCenterX,
+            centerY: camera.targetCenterY,
+            scale: camera.targetScale
+          };
+        }
+        const look = config.render.cameraLookAhead;
+        return {
+          mode: 'follow',
+          centerX: track.startX + Math.cos(track.startHeading) * look,
+          centerY: track.startY + Math.sin(track.startHeading) * look,
+          scale
+        };
+      }
+
       const look = config.render.cameraLookAhead * 0.55 + car.speed * 0.28;
-      const tx = car.x + Math.cos(car.heading) * look;
-      const ty = car.y + Math.sin(car.heading) * look;
-      camera.scale = scale;
-      camera.ox = cssWidth / 2 - tx * scale;
-      camera.oy = cssHeight / 2 - ty * scale;
-      camera.centerX = tx;
-      camera.centerY = ty;
-      camera.visibleW = cssWidth / scale;
-      camera.visibleH = cssHeight / scale;
-      camera.mode = 'follow';
+      return {
+        mode: 'follow',
+        centerX: car.x + Math.cos(car.heading) * look,
+        centerY: car.y + Math.sin(car.heading) * look,
+        scale
+      };
+    }
+
+    function updateCameraTransform() {
+      camera.ox = cssWidth / 2 - camera.centerX * camera.scale;
+      camera.oy = cssHeight / 2 - camera.centerY * camera.scale;
+      camera.visibleW = cssWidth / camera.scale;
+      camera.visibleH = cssHeight / camera.scale;
+    }
+
+    function setCamera(track, state) {
+      const mode = state.cameraMode || track.camera || 'fit';
+      const target = mode === 'fit' ? fitTarget(track) : followTarget(track, state);
+
+      const snap = !!state.snapCamera || !camera.initialized;
+      if (snap) {
+        camera.centerX = target.centerX;
+        camera.centerY = target.centerY;
+        camera.scale = target.scale;
+      } else {
+        const dt = clamp(Math.max(state.dtSim || 0, state.dtReal || 0), 0, 0.5);
+        if (dt > 0) {
+          const posBlend = 1 - Math.exp(-config.render.cameraPanRate * dt);
+          let dx = (target.centerX - camera.centerX) * posBlend;
+          let dy = (target.centerY - camera.centerY) * posBlend;
+          const distance = Math.hypot(dx, dy);
+          const maxStep = config.render.cameraMaxSpeed * dt;
+          if (distance > maxStep && distance > 0) {
+            const scale = maxStep / distance;
+            dx *= scale;
+            dy *= scale;
+          }
+          camera.centerX += dx;
+          camera.centerY += dy;
+
+          const zoomBlend = 1 - Math.exp(-config.render.cameraZoomRate * dt);
+          camera.scale += (target.scale - camera.scale) * zoomBlend;
+        }
+      }
+
+      camera.mode = target.mode;
+      camera.targetCenterX = target.centerX;
+      camera.targetCenterY = target.centerY;
+      camera.targetScale = target.scale;
+      camera.panning =
+        Math.hypot(camera.centerX - target.centerX, camera.centerY - target.centerY) *
+          camera.scale >
+          1 ||
+        Math.abs(camera.scale - target.scale) > camera.scale * 0.002;
+
+      updateCameraTransform();
       camera.initialized = true;
     }
 
     function resetCamera() {
       camera.initialized = false;
+      camera.panning = false;
     }
 
     function worldPath(loop) {
@@ -401,8 +443,13 @@
           mode: camera.mode,
           centerX: camera.centerX,
           centerY: camera.centerY,
+          scale: camera.scale,
           visibleW: camera.visibleW,
-          visibleH: camera.visibleH
+          visibleH: camera.visibleH,
+          targetCenterX: camera.targetCenterX,
+          targetCenterY: camera.targetCenterY,
+          targetScale: camera.targetScale,
+          panning: camera.panning
         }
       };
       return lastStats;
