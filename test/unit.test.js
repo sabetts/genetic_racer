@@ -204,7 +204,7 @@ test('harness exposes cached leader brain activations', () => {
 });
 test('track definitions build with variable widths and bales', () => {
   const R = loadRacer();
-  assert.equal(R.trackDefs.length, 4);
+  assert.equal(R.trackDefs.length, 5);
   const lengths = {};
   for (const def of R.trackDefs) {
     const track = R.buildTrack(def);

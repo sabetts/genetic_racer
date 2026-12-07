@@ -514,7 +514,7 @@ test('large track follows the leading car with fit/follow camera', { timeout: 12
   assert.ok(offset < 260, `camera offset ${offset}`);
   assert.equal(first.mapDisplay, 'block');
   assert.equal(first.brainDisplay, 'none');
-  assert.deepEqual(first.options, ['circuit', 'grand-loop', 'narrows', 'bale-run']);
+  assert.deepEqual(first.options, ['circuit', 'grand-loop', 'narrows', 'bale-run', 'hairpin']);
   assert.equal(first.selected, 'grand-loop');
   assert.equal(first.trackName, 'Grand Loop');
   assert.equal(first.map.leader, first.leaderIndex);

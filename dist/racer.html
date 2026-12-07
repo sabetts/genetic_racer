@@ -558,7 +558,41 @@ body.headless.brain-open #brainPanel {
     ]
   };
 
-  Racer.trackDefs = [circuit, grandLoop, narrows, baleRun];
+  const hairpin = {
+    id: 'hairpin',
+    name: 'Hairpin',
+    camera: 'follow',
+    cameraSpan: 700,
+    maxSeconds: 30,
+    width: 100,
+    widths: [
+      100, 100, 100, 100, 94, 84, 80, 84, 94,
+      100, 100, 100, 100, 100, 96, 96, 100
+    ],
+    samplesPerSegment: 16,
+    controlPoints: [
+      [480, 918],
+      [720, 918],
+      [960, 918],
+      [1180, 915],
+      [1310, 905],
+      [1400, 865],
+      [1448, 795],
+      [1400, 725],
+      [1300, 685],
+      [1080, 680],
+      [860, 680],
+      [640, 680],
+      [500, 690],
+      [400, 745],
+      [362, 800],
+      [380, 860],
+      [440, 908]
+    ],
+    bales: []
+  };
+
+  Racer.trackDefs = [circuit, grandLoop, narrows, baleRun, hairpin];
   Racer.defaultTrackId = 'circuit';
 
   Racer.getTrackDef = function getTrackDef(id) {
