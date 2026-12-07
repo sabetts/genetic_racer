@@ -8,6 +8,7 @@
     const track = options.track;
     const renderer = options.renderer;
     const dt = config.sim.dt;
+    const decisionEvery = Math.max(1, Math.floor(config.sim.decisionEvery || 1));
 
     const state = {
       track,
@@ -29,6 +30,8 @@
     let evolver = null;
     let episode = null;
     let autoNext = true;
+    let lastBrain = null;
+    let lastBrainKey = '';
 
     function autopilot(car) {
       const lookAhead = 60 + car.speed * 0.45;
@@ -100,6 +103,8 @@
       state.simTime = 0;
       state.stepCount = 0;
       state.mode = 'evolve';
+      lastBrain = null;
+      lastBrainKey = '';
       render();
       return evolver.getStats();
     }
@@ -324,6 +329,64 @@
       return null;
     }
 
+    function brainInputLabels() {
+      const sensors = config.sensors.anglesDeg.map((angle) => `${angle > 0 ? '+' : ''}${angle}\u00b0`);
+      return sensors.concat(['speed', 'sin', 'cos', 'lateral', 'steer']);
+    }
+
+    function getLeaderBrain() {
+      const car = state.bestIndex >= 0 ? state.cars[state.bestIndex] : null;
+      if (!episode || !car || !car.net || !car.inputs) {
+        if (lastBrain) lastBrain.stale = true;
+        return lastBrain;
+      }
+
+      const decisionStep = Math.floor(state.stepCount / decisionEvery);
+      const key = `${state.gen}:${state.bestIndex}:${decisionStep}`;
+      if (lastBrain && key === lastBrainKey) return lastBrain;
+
+      const sizes = Racer.nn.layerSizes(config);
+      const layers = sizes.map((size, index) => ({
+        name: index === 0 ? 'input' : index === sizes.length - 1 ? 'output' : `hidden ${index}`,
+        size,
+        values: index === 0 ? Array.from(car.inputs) : Array.from(car.net.acts[index])
+      }));
+
+      const weights = [];
+      const biases = [];
+      for (let i = 1; i < sizes.length; i++) {
+        weights.push(Array.from(car.net.layers[i - 1].W));
+        biases.push(Array.from(car.net.layers[i - 1].B));
+      }
+
+      const rawOutputs = layers[layers.length - 1].values.slice();
+      const actions = Racer.nn.actionsFromOutput(rawOutputs);
+
+      lastBrain = {
+        index: state.bestIndex,
+        generation: state.gen,
+        step: state.stepCount,
+        decisionStep,
+        time: state.simTime,
+        progress: car.maxProgress,
+        laps: car.laps || 0,
+        speed: car.speed,
+        alive: !!car.alive,
+        finished: !!car.finished,
+        stale: false,
+        sizes,
+        labels: brainInputLabels(),
+        inputs: layers[0].values.slice(),
+        layers,
+        weights,
+        biases,
+        rawOutputs,
+        actions
+      };
+      lastBrainKey = key;
+      return lastBrain;
+    }
+
     function getTrackInfo() {
       return {
         count: track.count,
@@ -361,6 +424,7 @@
       getStats,
       getHistory,
       getBestGenome,
+      getLeaderBrain,
       getTrackInfo,
       snapshot,
       startDemo,

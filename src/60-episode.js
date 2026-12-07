@@ -17,10 +17,10 @@
       car.net = Racer.nn.buildNet(sizes, genome);
       car.genome = genome;
       car.genomeIndex = index;
+      car.inputs = new Float32Array(inputSize);
       return car;
     });
 
-    const scratch = new Float32Array(inputSize);
     let stepCount = 0;
     let done = false;
     let results = null;
@@ -56,8 +56,8 @@
           active = true;
           if (decide || !car.actions) {
             car.sense();
-            Racer.nn.buildInputs(car, track, config, scratch);
-            const raw = Racer.nn.forward(car.net, scratch);
+            Racer.nn.buildInputs(car, track, config, car.inputs);
+            const raw = Racer.nn.forward(car.net, car.inputs);
             car.actions = Racer.nn.actionsFromOutput(raw);
           }
           car.update(car.actions, dt);

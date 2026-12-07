@@ -159,3 +159,45 @@ test('genetic algorithm breeds and is reproducible', () => {
   assert.ok(a.bestEverFitness >= 0);
   assert.ok(a.getStats().bestEverGenome.length > 0);
 });
+
+test('harness exposes cached leader brain activations', () => {
+  const { Racer, config, track } = setup();
+  const harness = Racer.createHarness({
+    config,
+    track,
+    renderer: { draw() { return {}; } },
+    render: false
+  });
+  harness.resetEvolution(123);
+  harness.startGeneration();
+  harness.tick(30);
+
+  const brain = harness.getLeaderBrain();
+  assert.ok(brain, 'expected a leader brain');
+  assert.equal(brain.index, harness.state.bestIndex);
+  assert.deepEqual(Array.from(brain.sizes), [12, 16, 12, 3]);
+  assert.equal(brain.labels.length, 12);
+  assert.equal(brain.layers.length, 4);
+  assert.equal(brain.inputs.length, 12);
+  assert.deepEqual(Array.from(brain.layers, (layer) => layer.values.length), [12, 16, 12, 3]);
+  assert.deepEqual(Array.from(brain.weights, (weights) => weights.length), [192, 192, 36]);
+  assert.deepEqual(Array.from(brain.biases, (biases) => biases.length), [16, 12, 3]);
+  assert.equal(brain.rawOutputs.length, 3);
+  assert.ok(brain.actions.steer >= -1 && brain.actions.steer <= 1);
+  assert.ok(brain.actions.throttle >= 0 && brain.actions.throttle <= 1);
+  assert.ok(brain.actions.brake >= 0 && brain.actions.brake <= 1);
+  for (const layer of brain.layers) {
+    for (const value of layer.values) assert.ok(Number.isFinite(value));
+  }
+  assert.equal(harness.getLeaderBrain(), brain, 'brain should be cached between forward passes');
+
+  harness.tick(2);
+  const next = harness.getLeaderBrain();
+  assert.notEqual(next, brain);
+  assert.ok(next.decisionStep > brain.decisionStep || next.index !== brain.index);
+
+  harness.completeActive();
+  const stale = harness.getLeaderBrain();
+  assert.ok(stale);
+  assert.equal(stale.stale, true);
+});
