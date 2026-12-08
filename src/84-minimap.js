@@ -7,8 +7,7 @@
     centerline: 'rgba(232, 238, 245, 0.16)',
     bale: '#c9a64e',
     car: 'rgba(180, 195, 210, 0.55)',
-    leader: '#ffd34d',
-    viewport: 'rgba(232, 238, 245, 0.35)'
+    leader: '#ffd34d'
   };
 
   function createMinimap(canvas, config) {
@@ -109,17 +108,6 @@
           ctx.fillStyle = isLeader ? COLORS.leader : COLORS.car;
           ctx.fill();
         }
-      }
-
-      const camera = state.camera;
-      if (camera && camera.mode === 'follow') {
-        const x0 = camera.centerX - camera.visibleW / 2;
-        const y0 = camera.centerY - camera.visibleH / 2;
-        ctx.lineWidth = 1.2 / scale;
-        ctx.strokeStyle = COLORS.viewport;
-        ctx.setLineDash([6 / scale, 5 / scale]);
-        ctx.strokeRect(x0, y0, camera.visibleW, camera.visibleH);
-        ctx.setLineDash([]);
       }
 
       ctx.restore();
