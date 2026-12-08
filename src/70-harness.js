@@ -41,7 +41,6 @@
     let autoNext = true;
     let lastBrain = null;
     let lastBrainKey = '';
-    let seedGenomes = null;
 
     function autopilot(car) {
       const lookAhead = 60 + car.speed * 0.45;
@@ -97,12 +96,12 @@
       state.bestLaps = bestCar ? bestCar.laps || 0 : 0;
     }
 
-    function resetEvolution(seed) {
+    function resetEvolution(seed, genomes) {
       evolver = Racer.createEvolver({
         config,
         track,
         seed: seed != null ? seed : config.seed,
-        genomes: seedGenomes || undefined,
+        genomes: genomes || undefined,
         timeLimitSeconds: state.timeLimitSeconds,
         lapLimit: state.lapLimit
       });
@@ -314,6 +313,7 @@
       Racer.track = track;
       state.track = track;
       state.cameraMode = (options2 && options2.cameraMode) || track.camera || 'fit';
+      state.timeLimitSeconds = undefined;
       lastBrain = null;
       lastBrainKey = '';
       if (renderer && renderer.resetCamera) renderer.resetCamera();
@@ -401,18 +401,6 @@
       return evolver ? evolver.getStats().history : [];
     }
 
-    function getBestGenome() {
-      if (evolver && evolver.bestEverGenome) return Array.from(evolver.bestEverGenome);
-      if (episode && episode.cars.length) {
-        let best = episode.cars[0];
-        for (const car of episode.cars) {
-          if (car.maxProgress > best.maxProgress) best = car;
-        }
-        return Array.from(best.genome);
-      }
-      return null;
-    }
-
     function populationSizesMatch(payload) {
       const sizes = Racer.nn.layerSizes(config);
       if (!Array.isArray(payload.sizes) || payload.sizes.length !== sizes.length) return false;
@@ -459,12 +447,9 @@
       };
     }
 
-    function importPopulation(payload, options2) {
+    function importPopulation(payload) {
       const genomes = parsePopulation(payload);
-      seedGenomes = genomes;
-      if (!options2 || options2.reset !== false) {
-        resetEvolution(options2 && options2.seed != null ? options2.seed : undefined);
-      }
+      resetEvolution(undefined, genomes);
       return {
         count: genomes.length,
         sourceTrack: payload.trackName || payload.trackId || 'unknown',
@@ -475,11 +460,6 @@
     function getPopulation() {
       if (!evolver) return [];
       return evolver.population.map((genome) => Array.from(genome));
-    }
-
-    function clearPopulation() {
-      seedGenomes = null;
-      resetEvolution();
     }
 
     function brainInputLabels() {
@@ -603,11 +583,9 @@
       getCars,
       getStats,
       getHistory,
-      getBestGenome,
       exportPopulation,
       importPopulation,
       getPopulation,
-      clearPopulation,
       getLeaderBrain,
       getTrackInfo,
       snapshot,

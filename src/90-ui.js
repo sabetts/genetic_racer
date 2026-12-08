@@ -52,11 +52,7 @@
     lapLimit: el('lapLimit'),
     restart: el('btnRestart'),
     save: el('btnSave'),
-    popSave: el('btnPopSave'),
-    popExport: el('btnPopExport'),
-    popImport: el('btnPopImport'),
-    popClear: el('btnPopClear'),
-    popFile: el('popFile'),
+    restore: el('btnRestore'),
     popStatus: el('popStatus'),
     track: el('selTrack'),
     brain: el('btnBrain'),
@@ -73,9 +69,6 @@
 
   const speeds = [1, 2, 4, 8, 16];
   const POP_STORAGE_KEY = 'racer.population.v1';
-  const TIME_STORAGE_KEY = 'racer.timeLimit.v1';
-  const LAP_STORAGE_KEY = 'racer.lapLimit.v1';
-  const TIME_VALUES = ['default', '10', '20', '30', '45', '60', '90', '120', 'unlimited'];
   let speedIndex = 0;
   let paused = headless;
   let restartSeed = config.seed;
@@ -269,6 +262,7 @@
     Racer.track = harness.track;
     sparkKey = '';
     lastBrainMetaKey = '';
+    buildTimeOptions();
     updateTrackUi();
     refreshView();
   }
@@ -289,30 +283,6 @@
     sparkKey = '';
     lastBrainMetaKey = '';
     setPaused(false);
-  }
-
-  function saveBest() {
-    const genome = harness.getBestGenome();
-    if (!genome) return;
-    const evolver = harness.evolver;
-    const payload = {
-      version: 1,
-      seed: restartSeed,
-      generation: evolver && evolver.bestEverGeneration >= 0 ? evolver.bestEverGeneration : harness.state.gen,
-      trackId: harness.track.id,
-      sizes: Racer.nn.layerSizes(config),
-      sensors: config.sensors,
-      genome
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'racer-best-brain.json';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   function setPopStatus(text) {
@@ -337,60 +307,48 @@
     }
   }
 
-  function removeStoredPopulation() {
-    try {
-      window.localStorage.removeItem(POP_STORAGE_KEY);
-    } catch (error) {
-      /* storage unavailable */
-    }
-  }
-
-  function readSetting(key) {
-    try {
-      return window.localStorage.getItem(key);
-    } catch (error) {
-      return null;
-    }
-  }
-
-  function writeSetting(key, value) {
-    try {
-      window.localStorage.setItem(key, value);
-    } catch (error) {
-      /* storage unavailable */
-    }
-  }
-
   function setLapControlVisibility() {
     const unlimited = ui.runTime.value === 'unlimited';
     ui.lapWrap.classList.toggle('active', unlimited);
     ui.lapLimit.disabled = !unlimited;
   }
 
-  function applyTimeSetting(value, persist) {
+  function buildTimeOptions() {
+    const defaultSeconds = harness.track.maxSeconds || config.sim.maxSeconds;
+    ui.runTime.textContent = '';
+    const defaultOption = document.createElement('option');
+    defaultOption.value = 'default';
+    defaultOption.textContent = `${defaultSeconds}s`;
+    ui.runTime.appendChild(defaultOption);
+    for (const seconds of [10, 20, 30, 45, 60, 90, 120]) {
+      if (seconds === defaultSeconds) continue;
+      const node = document.createElement('option');
+      node.value = String(seconds);
+      node.textContent = `${seconds}s`;
+      ui.runTime.appendChild(node);
+    }
+    const unlimitedOption = document.createElement('option');
+    unlimitedOption.value = 'unlimited';
+    unlimitedOption.textContent = 'Unlimited';
+    ui.runTime.appendChild(unlimitedOption);
+    ui.runTime.value = 'default';
+    setLapControlVisibility();
+    harness.setTimeLimit(undefined);
+  }
+
+  function applyTimeSetting(value) {
     let limit;
     if (value === 'default') limit = undefined;
     else if (value === 'unlimited') limit = null;
     else limit = Number(value);
     harness.setTimeLimit(limit);
     setLapControlVisibility();
-    if (persist !== false) writeSetting(TIME_STORAGE_KEY, value);
   }
 
-  function applyLapSetting(value, persist) {
+  function applyLapSetting(value) {
     const laps = Math.max(1, Math.min(99, Math.floor(Number(value) || 2)));
     ui.lapLimit.value = String(laps);
     harness.setLapLimit(laps);
-    if (persist !== false) writeSetting(LAP_STORAGE_KEY, String(laps));
-  }
-
-  function restoreRunSettings() {
-    const storedTime = readSetting(TIME_STORAGE_KEY);
-    ui.runTime.value = TIME_VALUES.includes(storedTime) ? storedTime : 'default';
-    const storedLaps = Math.floor(Number(readSetting(LAP_STORAGE_KEY)));
-    ui.lapLimit.value = String(storedLaps >= 1 ? Math.min(99, storedLaps) : 2);
-    applyTimeSetting(ui.runTime.value, false);
-    applyLapSetting(ui.lapLimit.value, false);
   }
 
   function populationLabel(payload) {
@@ -399,25 +357,12 @@
     return `${track} g${gen}`;
   }
 
-  function downloadJson(payload, filename) {
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-
   function savePopulation() {
     const payload = harness.exportPopulation();
     if (!payload) {
       setPopStatus('No population to save');
       return;
     }
-    harness.importPopulation(payload, { reset: false });
     const saved = writeStoredPopulation(payload);
     setPopStatus(
       saved
@@ -426,48 +371,23 @@
     );
   }
 
-  function exportPopulationFile() {
-    const payload = harness.exportPopulation();
+  function restorePopulation() {
+    const payload = readStoredPopulation();
     if (!payload) {
-      setPopStatus('No population to export');
+      setPopStatus('No saved population');
       return;
     }
-    const gen = payload.generation != null ? payload.generation + 1 : 0;
-    downloadJson(payload, `racer-population-${payload.trackId}-g${gen}.json`);
-    setPopStatus(`Exported ${payload.population.length} genomes`);
-  }
-
-  function importPopulationFile(file) {
-    file
-      .text()
-      .then((text) => {
-        let payload;
-        try {
-          payload = JSON.parse(text);
-        } catch (error) {
-          throw new Error('File is not valid JSON');
-        }
-        const info = harness.importPopulation(payload);
-        writeStoredPopulation(payload);
-        sparkKey = '';
-        lastBrainMetaKey = '';
-        setPopStatus(`Loaded ${info.count} · ${populationLabel(payload)}`);
-        updateTrackUi();
-        refreshView();
-        setPaused(false);
-      })
-      .catch((error) => setPopStatus(`Load failed: ${error.message}`));
-  }
-
-  function clearSavedPopulation() {
-    removeStoredPopulation();
-    harness.clearPopulation();
-    sparkKey = '';
-    lastBrainMetaKey = '';
-    setPopStatus('Random population');
-    updateTrackUi();
-    refreshView();
-    setPaused(false);
+    try {
+      const info = harness.importPopulation(payload);
+      sparkKey = '';
+      lastBrainMetaKey = '';
+      setPopStatus(`Restored ${info.count} · ${populationLabel(payload)}`);
+      updateTrackUi();
+      refreshView();
+      setPaused(false);
+    } catch (error) {
+      setPopStatus(`Restore failed: ${error.message}`);
+    }
   }
 
   function setOnlyBest(value) {
@@ -478,21 +398,13 @@
   ui.pause.addEventListener('click', () => setPaused(!paused));
   ui.speed.addEventListener('click', () => cycleSpeed(1));
   ui.restart.addEventListener('click', restart);
-  ui.save.addEventListener('click', saveBest);
-  ui.popSave.addEventListener('click', savePopulation);
-  ui.popExport.addEventListener('click', exportPopulationFile);
-  ui.popImport.addEventListener('click', () => ui.popFile.click());
-  ui.popFile.addEventListener('change', (e) => {
-    const file = e.target.files && e.target.files[0];
-    if (file) importPopulationFile(file);
-    e.target.value = '';
-  });
-  ui.popClear.addEventListener('click', clearSavedPopulation);
+  ui.save.addEventListener('click', savePopulation);
+  ui.restore.addEventListener('click', restorePopulation);
   ui.brain.addEventListener('click', () => setBrainOpen(!brainOpen));
   ui.brainAuto.addEventListener('click', toggleAuto);
   ui.camera.addEventListener('click', toggleCamera);
-  ui.runTime.addEventListener('change', (e) => applyTimeSetting(e.target.value, true));
-  ui.lapLimit.addEventListener('change', (e) => applyLapSetting(e.target.value, true));
+  ui.runTime.addEventListener('change', (e) => applyTimeSetting(e.target.value));
+  ui.lapLimit.addEventListener('change', (e) => applyLapSetting(e.target.value));
   ui.track.addEventListener('change', (e) => applyTrack(e.target.value));
   ui.onlyBest.addEventListener('change', (e) => setOnlyBest(e.target.checked));
 
@@ -564,19 +476,9 @@
     ui.track.appendChild(node);
   }
 
-  restoreRunSettings();
-  let restoredPopulation = false;
-  const storedPopulation = readStoredPopulation();
-  if (storedPopulation) {
-    try {
-      const info = harness.importPopulation(storedPopulation);
-      restoredPopulation = true;
-      setPopStatus(`Restored ${info.count} · ${populationLabel(storedPopulation)}`);
-    } catch (error) {
-      setPopStatus('Saved population ignored');
-    }
-  }
-  if (!restoredPopulation) harness.resetEvolution(config.seed);
+  buildTimeOptions();
+  applyLapSetting(ui.lapLimit.value);
+  harness.resetEvolution(config.seed);
   document.body.classList.add('ready');
   setBrainOpen(brainOpen);
   setMapOpen(mapOpen);

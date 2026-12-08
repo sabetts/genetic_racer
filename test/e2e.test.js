@@ -873,138 +873,117 @@ test('new generation glides the camera back to the start with acceleration and d
   await page.close();
 });
 
-test('population saves to browser storage and restores after reload', { timeout: 120000 }, async () => {
+test('save and restore restart with the saved population', { timeout: 120000 }, async () => {
   const { page, errors } = await openPage('?mode=headless&ui=1&brain=0&track=grand-loop');
 
-  const before = await page.evaluate(() => {
+  const saved = await page.evaluate(() => {
     const h = Racer.harness;
     h.resetEvolution(777);
     const payload = h.exportPopulation();
-    document.getElementById('btnPopSave').click();
+    document.getElementById('btnSave').click();
     return {
       first: payload.population[0].slice(0, 6),
       count: payload.population.length,
       stored: !!window.localStorage.getItem('racer.population.v1'),
-      status: document.getElementById('popStatus').textContent
+      status: document.getElementById('popStatus').textContent,
+      saveLabel: document.getElementById('btnSave').textContent,
+      hasRestore: !!document.getElementById('btnRestore'),
+      extras: ['btnPopExport', 'btnPopImport', 'btnPopClear', 'popFile'].filter((id) =>
+        document.getElementById(id)
+      )
     };
   });
-  assert.equal(before.stored, true);
-  assert.ok(before.status.startsWith('Saved'), before.status);
-
-  await page.reload({ waitUntil: 'load' });
-  await page.waitForFunction(() => window.Racer && window.Racer.ready);
-  const restored = await page.evaluate(() => {
-    const payload = Racer.harness.exportPopulation();
-    return {
-      track: Racer.harness.track.id,
-      gen: Racer.harness.state.gen,
-      count: payload ? payload.population.length : 0,
-      first: payload ? payload.population[0].slice(0, 6) : null,
-      status: document.getElementById('popStatus').textContent
-    };
-  });
-  assert.equal(restored.track, 'grand-loop');
-  assert.equal(restored.gen, 0);
-  assert.equal(restored.count, before.count);
-  assert.deepEqual(restored.first, before.first);
-  assert.ok(restored.status.startsWith('Restored'), restored.status);
-
-  const cleared = await page.evaluate(() => {
-    document.getElementById('btnPopClear').click();
-    return {
-      stored: !!window.localStorage.getItem('racer.population.v1'),
-      status: document.getElementById('popStatus').textContent
-    };
-  });
-  assert.equal(cleared.stored, false);
-  assert.equal(cleared.status, 'Random population');
-
-  await page.evaluate(() => {
-    window.localStorage.setItem('racer.population.v1', '{not valid json');
-  });
-  await page.reload({ waitUntil: 'load' });
-  await page.waitForFunction(() => window.Racer && window.Racer.ready);
-  const fallback = await page.evaluate(() => ({
-    ready: !!window.Racer.ready,
-    count: Racer.harness.getPopulation().length
-  }));
-  assert.equal(fallback.ready, true);
-  assert.ok(fallback.count > 0);
-
-  assert.deepEqual(errors, []);
-  await page.close();
-});
-
-test('population file imports and follows to other tracks', { timeout: 120000 }, async () => {
-  const { page, errors } = await openPage('?mode=headless&ui=1&brain=0&track=grand-loop');
-
-  const payload = await page.evaluate(() => {
-    const h = Racer.harness;
-    h.resetEvolution(321);
-    return JSON.stringify(h.exportPopulation());
-  });
-  const expected = JSON.parse(payload).population[0].slice(0, 6);
+  assert.equal(saved.stored, true);
+  assert.ok(saved.status.startsWith('Saved'), saved.status);
+  assert.equal(saved.saveLabel, 'Save');
+  assert.equal(saved.hasRestore, true);
+  assert.deepEqual(saved.extras, []);
 
   await page.selectOption('#selTrack', 'narrows');
   await page.waitForFunction(() => Racer.harness.track.id === 'narrows');
-
-  await page.setInputFiles('#popFile', {
-    name: 'population.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from(payload)
-  });
-  await page.waitForFunction(() =>
-    document.getElementById('popStatus').textContent.startsWith('Loaded')
-  );
-
-  const imported = await page.evaluate(() => ({
-    track: Racer.harness.track.id,
-    gen: Racer.harness.state.gen,
-    count: Racer.harness.getPopulation().length,
-    first: Racer.harness.getPopulation()[0].slice(0, 6),
-    stored: !!window.localStorage.getItem('racer.population.v1')
-  }));
-  assert.equal(imported.track, 'narrows');
-  assert.equal(imported.gen, 0);
-  assert.ok(imported.count > 0);
-  assert.deepEqual(imported.first, expected);
-  assert.equal(imported.stored, true);
-
-  await page.selectOption('#selTrack', 'circuit');
-  await page.waitForFunction(() => Racer.harness.track.id === 'circuit');
-  const carried = await page.evaluate(() => ({
+  const switched = await page.evaluate(() => ({
     gen: Racer.harness.state.gen,
     first: Racer.harness.getPopulation()[0].slice(0, 6)
   }));
-  assert.equal(carried.gen, 0);
-  assert.deepEqual(carried.first, expected);
+  assert.equal(switched.gen, 0);
+  assert.notDeepEqual(switched.first, saved.first);
+
+  await page.evaluate(() => document.getElementById('btnRestore').click());
+  const restored = await page.evaluate(() => ({
+    track: Racer.harness.track.id,
+    gen: Racer.harness.state.gen,
+    first: Racer.harness.getPopulation()[0].slice(0, 6),
+    status: document.getElementById('popStatus').textContent
+  }));
+  assert.equal(restored.track, 'narrows');
+  assert.equal(restored.gen, 0);
+  assert.deepEqual(restored.first, saved.first);
+  assert.ok(restored.status.startsWith('Restored'), restored.status);
+
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForFunction(() => window.Racer && window.Racer.ready);
+  const afterReload = await page.evaluate(() => ({
+    first: Racer.harness.getPopulation()[0].slice(0, 6),
+    stored: !!window.localStorage.getItem('racer.population.v1'),
+    status: document.getElementById('popStatus').textContent
+  }));
+  assert.equal(afterReload.stored, true);
+  assert.notDeepEqual(afterReload.first, saved.first);
+  assert.equal(afterReload.status, '');
+
+  await page.evaluate(() => document.getElementById('btnRestore').click());
+  const restoredAgain = await page.evaluate(() =>
+    Racer.harness.getPopulation()[0].slice(0, 6)
+  );
+  assert.deepEqual(restoredAgain, saved.first);
+
+  await page.evaluate(() => window.localStorage.removeItem('racer.population.v1'));
+  const empty = await page.evaluate(() => {
+    document.getElementById('btnRestore').click();
+    return document.getElementById('popStatus').textContent;
+  });
+  assert.equal(empty, 'No saved population');
 
   assert.deepEqual(errors, []);
   await page.close();
 });
 
-test('run duration and lap limit controls work and persist', { timeout: 120000 }, async () => {
+test('run duration shows the track default and resets on track switch', { timeout: 120000 }, async () => {
   const { page, errors } = await openPage('?mode=headless&ui=1&brain=0&track=grand-loop');
+
+  const initial = await page.evaluate(() => {
+    const select = document.getElementById('selTime');
+    return {
+      value: select.value,
+      firstLabel: select.options[0].textContent,
+      firstValue: select.options[0].value,
+      def: Racer.harness.track.maxSeconds,
+      hasTrackDefault: Array.from(select.options).some(
+        (option) => option.value === 'default' && /default/i.test(option.textContent)
+      ),
+      camGone: !document.getElementById('camSpeed')
+    };
+  });
+  assert.equal(initial.value, 'default');
+  assert.equal(initial.firstValue, 'default');
+  assert.equal(initial.firstLabel, `${initial.def}s`);
+  assert.equal(initial.hasTrackDefault, false);
+  assert.equal(initial.camGone, true);
 
   const timed = await page.evaluate(() => {
     const select = document.getElementById('selTime');
     select.value = '10';
     select.dispatchEvent(new Event('change', { bubbles: true }));
-    Racer.harness.resetEvolution(5);
     Racer.harness.startGeneration();
-    const episode = Racer.harness.episode;
     return {
-      maxSteps: episode.maxSteps,
-      lapActive: document.getElementById('lapWrap').classList.contains('active'),
-      camelGone: !document.getElementById('camSpeed'),
-      stored: window.localStorage.getItem('racer.timeLimit.v1')
+      maxSteps: Racer.harness.episode.maxSteps,
+      timeLimit: Racer.harness.state.timeLimitSeconds,
+      lapActive: document.getElementById('lapWrap').classList.contains('active')
     };
   });
-  const dt = 1 / 60;
-  assert.equal(timed.maxSteps, Math.round(10 / dt));
+  assert.equal(timed.maxSteps, Math.round(10 * 60));
+  assert.equal(timed.timeLimit, 10);
   assert.equal(timed.lapActive, false);
-  assert.equal(timed.camelGone, true);
-  assert.equal(timed.stored, '10');
 
   const unlimited = await page.evaluate(() => {
     const select = document.getElementById('selTime');
@@ -1013,41 +992,42 @@ test('run duration and lap limit controls work and persist', { timeout: 120000 }
     const laps = document.getElementById('lapLimit');
     laps.value = '3';
     laps.dispatchEvent(new Event('change', { bubbles: true }));
-    Racer.harness.resetEvolution(5);
     Racer.harness.startGeneration();
-    const episode = Racer.harness.episode;
     return {
-      infinite: !Number.isFinite(episode.maxSteps),
-      lapLimit: episode.lapLimit,
-      lapActive: document.getElementById('lapWrap').classList.contains('active'),
-      storedTime: window.localStorage.getItem('racer.timeLimit.v1'),
-      storedLaps: window.localStorage.getItem('racer.lapLimit.v1')
+      infinite: !Number.isFinite(Racer.harness.episode.maxSteps),
+      lapLimit: Racer.harness.episode.lapLimit,
+      lapActive: document.getElementById('lapWrap').classList.contains('active')
     };
   });
   assert.equal(unlimited.infinite, true);
   assert.equal(unlimited.lapLimit, 3);
   assert.equal(unlimited.lapActive, true);
-  assert.equal(unlimited.storedTime, 'unlimited');
-  assert.equal(unlimited.storedLaps, '3');
+
+  await page.selectOption('#selTrack', 'narrows');
+  await page.waitForFunction(() => Racer.harness.track.id === 'narrows');
+  const switched = await page.evaluate(() => ({
+    value: document.getElementById('selTime').value,
+    firstLabel: document.getElementById('selTime').options[0].textContent,
+    def: Racer.harness.track.maxSeconds,
+    timeLimit: Racer.harness.state.timeLimitSeconds,
+    lapActive: document.getElementById('lapWrap').classList.contains('active')
+  }));
+  assert.equal(switched.value, 'default');
+  assert.equal(switched.firstLabel, `${switched.def}s`);
+  assert.equal(switched.timeLimit, undefined);
+  assert.equal(switched.lapActive, false);
 
   await page.reload({ waitUntil: 'load' });
   await page.waitForFunction(() => window.Racer && window.Racer.ready);
-  const restored = await page.evaluate(() => {
-    Racer.harness.startGeneration();
-    const episode = Racer.harness.episode;
-    return {
-      timeValue: document.getElementById('selTime').value,
-      lapValue: document.getElementById('lapLimit').value,
-      lapActive: document.getElementById('lapWrap').classList.contains('active'),
-      infinite: !Number.isFinite(episode.maxSteps),
-      lapLimit: episode.lapLimit
-    };
-  });
-  assert.equal(restored.timeValue, 'unlimited');
-  assert.equal(restored.lapValue, '3');
-  assert.equal(restored.lapActive, true);
-  assert.equal(restored.infinite, true);
-  assert.equal(restored.lapLimit, 3);
+  const reloaded = await page.evaluate(() => ({
+    value: document.getElementById('selTime').value,
+    firstLabel: document.getElementById('selTime').options[0].textContent,
+    def: Racer.harness.track.maxSeconds,
+    lap: document.getElementById('lapLimit').value
+  }));
+  assert.equal(reloaded.value, 'default');
+  assert.equal(reloaded.firstLabel, `${reloaded.def}s`);
+  assert.equal(reloaded.lap, '2');
 
   assert.deepEqual(errors, []);
   await page.close();

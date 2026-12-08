@@ -280,7 +280,7 @@ test('evolver seeds from provided genomes with pad and truncate', () => {
   assert.deepEqual(Array.from(fromArrays.population[0]), Array.from(seedGenomes[0]));
 });
 
-test('harness exports, imports, and carries a population across tracks', () => {
+test('harness exports and imports a population without carrying across tracks', () => {
   const { Racer, config, track } = setup();
   config.ga.population = 6;
   const harness = Racer.createHarness({
@@ -297,15 +297,16 @@ test('harness exports, imports, and carries a population across tracks', () => {
   assert.equal(payload.population[0].length, Racer.nn.genomeLength(Racer.nn.layerSizes(config)));
   const first = payload.population[0].slice(0, 5);
 
-  harness.clearPopulation();
   const info = harness.importPopulation(payload);
   assert.equal(info.count, 6);
   assert.equal(harness.state.gen, 0);
   assert.deepEqual(harness.getPopulation()[0].slice(0, 5), first);
 
+  harness.setTimeLimit(12);
   harness.setTrackById('narrows');
   assert.equal(harness.track.id, 'narrows');
-  assert.deepEqual(harness.getPopulation()[0].slice(0, 5), first);
+  assert.equal(harness.state.timeLimitSeconds, undefined);
+  assert.notDeepEqual(harness.getPopulation()[0].slice(0, 5), first);
 
   const bad = Object.assign({}, payload, { sizes: [1, 2, 3] });
   assert.throws(() => harness.importPopulation(bad), /incompatible/);
