@@ -641,7 +641,7 @@ test('track selector switches layouts and resets the run', { timeout: 120000 }, 
     };
   });
   assert.equal(baleRun.id, 'bale-run');
-  assert.ok(baleRun.bales >= 6);
+  assert.ok(baleRun.bales >= 20);
   assert.equal(baleRun.cameraMode, 'follow');
   assert.equal(baleRun.mapName, 'Bale Run');
 

@@ -247,7 +247,7 @@ test('track definitions build with variable widths and bales', () => {  const R 
   assert.ok(Math.abs(Math.min(sideA, sideB) - half) < 8, `narrow side ${sideA}/${sideB} half ${half}`);
 
   const baleTrack = R.buildTrack(R.getTrackDef('bale-run'));
-  assert.ok(baleTrack.baleCount >= 6);
+  assert.ok(baleTrack.baleCount >= 20);
   const bale = baleTrack.bales[0];
   const collision = baleTrack.collisionAt(bale.x, bale.y, 6);
   assert.ok(collision);
