@@ -251,7 +251,7 @@ test('live episode exposes sensor and progress data and renders motion', async (
 });
 
 
-test('training improves the best distance and produces a best-only frame', { timeout: 180000 }, async () => {
+test('training improves the best distance', { timeout: 180000 }, async () => {
   const { page, errors } = await openPage();
   const training = await page.evaluate(() => {
     const h = Racer.harness;
@@ -270,16 +270,6 @@ test('training improves the best distance and produces a best-only frame', { tim
   assert.equal(training.history, 8);
   assert.ok(training.genomeLength > 0);
   assert.ok(training.last >= training.first, `last ${training.last} < first ${training.first}`);
-
-  const bestOnly = await page.evaluate(() => {
-    const h = Racer.harness;
-    h.setOnlyBest(true);
-    h.startGeneration();
-    h.tick(300);
-    h.render();
-    return Racer.renderer.stats.carsDrawn;
-  });
-  assert.equal(bestOnly, 1);
 
   const pixels = await canvasStats(page);
   assert.ok(pixels.colors > 25);

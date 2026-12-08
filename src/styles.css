@@ -305,16 +305,6 @@ button:active {
   transform: translateY(1px);
 }
 
-.check {
-  white-space: nowrap;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--muted);
-  padding: 0 4px;
-  cursor: pointer;
-}
-
 #banner {
   position: absolute;
   top: 50%;

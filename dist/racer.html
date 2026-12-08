@@ -312,16 +312,6 @@ button:active {
   transform: translateY(1px);
 }
 
-.check {
-  white-space: nowrap;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--muted);
-  padding: 0 4px;
-  cursor: pointer;
-}
-
 #banner {
   position: absolute;
   top: 50%;
@@ -412,7 +402,6 @@ body.headless.brain-open #brainPanel {
     <button id="btnRestore" type="button" title="Restart the run with the saved population">Restore</button>
     <span id="popStatus" class="pop-status"></span>
     <button id="btnBrain" type="button">Network</button>
-    <label class="check"><input id="chkBest" type="checkbox"> best only</label>
   </div>
 
   <div id="banner">Loading…</div>
@@ -2206,7 +2195,6 @@ body.headless.brain-open #brainPanel {
       simTime: 0,
       stepCount: 0,
       mode: 'idle',
-      onlyBest: false,
       cameraMode: options.cameraMode || (options.track && options.track.camera) || 'fit',
       cameraFollow:
         options.cameraFollow != null
@@ -2445,7 +2433,6 @@ body.headless.brain-open #brainPanel {
         bestFitness: state.bestFitness,
         bestLaps: state.bestLaps,
         everBest: state.everBest,
-        onlyBest: state.onlyBest,
         simTime: state.simTime,
         cameraFollow: state.cameraFollow,
         runToken: state.runToken,
@@ -2457,11 +2444,6 @@ body.headless.brain-open #brainPanel {
 
     function setRenderEnabled(enabled) {
       renderEnabled = !!enabled;
-    }
-
-    function setOnlyBest(value) {
-      state.onlyBest = !!value;
-      render();
     }
 
     function setAutoNext(enabled) {
@@ -2755,7 +2737,6 @@ body.headless.brain-open #brainPanel {
       render,
       setRenderEnabled,
       setAutoNext,
-      setOnlyBest,
       setCameraMode,
       setCameraFollow,
       setTimeLimit,
@@ -3256,7 +3237,6 @@ body.headless.brain-open #brainPanel {
           for (let i = 0; i < state.cars.length; i++) {
             const car = state.cars[i];
             if (!car || car.hidden) continue;
-            if (state.onlyBest && i !== leaderIndex) continue;
             drawCar(car, i === leaderIndex, i);
             carsDrawn++;
           }
@@ -3849,8 +3829,7 @@ body.headless.brain-open #brainPanel {
     brainLegendRight: el('brainLegendRight'),
     mapName: el('mapName'),
     mapMode: el('mapMode'),
-    mapCars: el('mapCars'),
-    onlyBest: el('chkBest')
+    mapCars: el('mapCars')
   };
 
   const speeds = [1, 2, 4, 8, 16];
@@ -4176,11 +4155,6 @@ body.headless.brain-open #brainPanel {
     }
   }
 
-  function setOnlyBest(value) {
-    ui.onlyBest.checked = value;
-    harness.setOnlyBest(value);
-  }
-
   ui.pause.addEventListener('click', () => setPaused(!paused));
   ui.speed.addEventListener('click', () => cycleSpeed(1));
   ui.restart.addEventListener('click', restart);
@@ -4192,7 +4166,6 @@ body.headless.brain-open #brainPanel {
   ui.runTime.addEventListener('change', (e) => applyTimeSetting(e.target.value));
   ui.lapLimit.addEventListener('change', (e) => applyLapSetting(e.target.value));
   ui.track.addEventListener('change', (e) => applyTrack(e.target.value));
-  ui.onlyBest.addEventListener('change', (e) => setOnlyBest(e.target.checked));
 
   window.addEventListener('keydown', (event) => {
     if (event.target && /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) return;
@@ -4214,8 +4187,6 @@ body.headless.brain-open #brainPanel {
       setBrainOpen(!brainOpen);
     } else if (key === 'a' || key === 'A') {
       toggleAuto();
-    } else if (key === 'b' || key === 'B') {
-      setOnlyBest(!ui.onlyBest.checked);
     }
   });
 

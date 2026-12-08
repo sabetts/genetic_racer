@@ -63,8 +63,7 @@
     brainLegendRight: el('brainLegendRight'),
     mapName: el('mapName'),
     mapMode: el('mapMode'),
-    mapCars: el('mapCars'),
-    onlyBest: el('chkBest')
+    mapCars: el('mapCars')
   };
 
   const speeds = [1, 2, 4, 8, 16];
@@ -390,11 +389,6 @@
     }
   }
 
-  function setOnlyBest(value) {
-    ui.onlyBest.checked = value;
-    harness.setOnlyBest(value);
-  }
-
   ui.pause.addEventListener('click', () => setPaused(!paused));
   ui.speed.addEventListener('click', () => cycleSpeed(1));
   ui.restart.addEventListener('click', restart);
@@ -406,7 +400,6 @@
   ui.runTime.addEventListener('change', (e) => applyTimeSetting(e.target.value));
   ui.lapLimit.addEventListener('change', (e) => applyLapSetting(e.target.value));
   ui.track.addEventListener('change', (e) => applyTrack(e.target.value));
-  ui.onlyBest.addEventListener('change', (e) => setOnlyBest(e.target.checked));
 
   window.addEventListener('keydown', (event) => {
     if (event.target && /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) return;
@@ -428,8 +421,6 @@
       setBrainOpen(!brainOpen);
     } else if (key === 'a' || key === 'A') {
       toggleAuto();
-    } else if (key === 'b' || key === 'B') {
-      setOnlyBest(!ui.onlyBest.checked);
     }
   });
 

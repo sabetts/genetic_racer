@@ -23,7 +23,6 @@
       simTime: 0,
       stepCount: 0,
       mode: 'idle',
-      onlyBest: false,
       cameraMode: options.cameraMode || (options.track && options.track.camera) || 'fit',
       cameraFollow:
         options.cameraFollow != null
@@ -262,7 +261,6 @@
         bestFitness: state.bestFitness,
         bestLaps: state.bestLaps,
         everBest: state.everBest,
-        onlyBest: state.onlyBest,
         simTime: state.simTime,
         cameraFollow: state.cameraFollow,
         runToken: state.runToken,
@@ -274,11 +272,6 @@
 
     function setRenderEnabled(enabled) {
       renderEnabled = !!enabled;
-    }
-
-    function setOnlyBest(value) {
-      state.onlyBest = !!value;
-      render();
     }
 
     function setAutoNext(enabled) {
@@ -572,7 +565,6 @@
       render,
       setRenderEnabled,
       setAutoNext,
-      setOnlyBest,
       setCameraMode,
       setCameraFollow,
       setTimeLimit,

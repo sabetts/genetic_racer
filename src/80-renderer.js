@@ -465,7 +465,6 @@
           for (let i = 0; i < state.cars.length; i++) {
             const car = state.cars[i];
             if (!car || car.hidden) continue;
-            if (state.onlyBest && i !== leaderIndex) continue;
             drawCar(car, i === leaderIndex, i);
             carsDrawn++;
           }
