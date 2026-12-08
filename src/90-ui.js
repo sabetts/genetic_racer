@@ -50,6 +50,12 @@
     camSpeed: el('camSpeed'),
     restart: el('btnRestart'),
     save: el('btnSave'),
+    popSave: el('btnPopSave'),
+    popExport: el('btnPopExport'),
+    popImport: el('btnPopImport'),
+    popClear: el('btnPopClear'),
+    popFile: el('popFile'),
+    popStatus: el('popStatus'),
     track: el('selTrack'),
     brain: el('btnBrain'),
     brainCar: el('brainCar'),
@@ -64,6 +70,7 @@
   };
 
   const speeds = [1, 2, 4, 8, 16];
+  const POP_STORAGE_KEY = 'racer.population.v1';
   let speedIndex = 0;
   let paused = headless;
   let restartSeed = config.seed;
@@ -303,6 +310,113 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  function setPopStatus(text) {
+    if (ui.popStatus) ui.popStatus.textContent = text || '';
+  }
+
+  function readStoredPopulation() {
+    try {
+      const raw = window.localStorage.getItem(POP_STORAGE_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function writeStoredPopulation(payload) {
+    try {
+      window.localStorage.setItem(POP_STORAGE_KEY, JSON.stringify(payload));
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function removeStoredPopulation() {
+    try {
+      window.localStorage.removeItem(POP_STORAGE_KEY);
+    } catch (error) {
+      /* storage unavailable */
+    }
+  }
+
+  function populationLabel(payload) {
+    const track = (payload && (payload.trackName || payload.trackId)) || 'saved';
+    const gen = payload && payload.generation != null ? payload.generation + 1 : '?';
+    return `${track} g${gen}`;
+  }
+
+  function downloadJson(payload, filename) {
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function savePopulation() {
+    const payload = harness.exportPopulation();
+    if (!payload) {
+      setPopStatus('No population to save');
+      return;
+    }
+    harness.importPopulation(payload, { reset: false });
+    const saved = writeStoredPopulation(payload);
+    setPopStatus(
+      saved
+        ? `Saved ${payload.population.length} · ${populationLabel(payload)}`
+        : 'Save failed (storage unavailable)'
+    );
+  }
+
+  function exportPopulationFile() {
+    const payload = harness.exportPopulation();
+    if (!payload) {
+      setPopStatus('No population to export');
+      return;
+    }
+    const gen = payload.generation != null ? payload.generation + 1 : 0;
+    downloadJson(payload, `racer-population-${payload.trackId}-g${gen}.json`);
+    setPopStatus(`Exported ${payload.population.length} genomes`);
+  }
+
+  function importPopulationFile(file) {
+    file
+      .text()
+      .then((text) => {
+        let payload;
+        try {
+          payload = JSON.parse(text);
+        } catch (error) {
+          throw new Error('File is not valid JSON');
+        }
+        const info = harness.importPopulation(payload);
+        writeStoredPopulation(payload);
+        sparkKey = '';
+        lastBrainMetaKey = '';
+        setPopStatus(`Loaded ${info.count} · ${populationLabel(payload)}`);
+        updateTrackUi();
+        refreshView();
+        setPaused(false);
+      })
+      .catch((error) => setPopStatus(`Load failed: ${error.message}`));
+  }
+
+  function clearSavedPopulation() {
+    removeStoredPopulation();
+    harness.clearPopulation();
+    sparkKey = '';
+    lastBrainMetaKey = '';
+    setPopStatus('Random population');
+    updateTrackUi();
+    refreshView();
+    setPaused(false);
+  }
+
   function setOnlyBest(value) {
     ui.onlyBest.checked = value;
     harness.setOnlyBest(value);
@@ -312,6 +426,15 @@
   ui.speed.addEventListener('click', () => cycleSpeed(1));
   ui.restart.addEventListener('click', restart);
   ui.save.addEventListener('click', saveBest);
+  ui.popSave.addEventListener('click', savePopulation);
+  ui.popExport.addEventListener('click', exportPopulationFile);
+  ui.popImport.addEventListener('click', () => ui.popFile.click());
+  ui.popFile.addEventListener('change', (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (file) importPopulationFile(file);
+    e.target.value = '';
+  });
+  ui.popClear.addEventListener('click', clearSavedPopulation);
   ui.brain.addEventListener('click', () => setBrainOpen(!brainOpen));
   ui.brainAuto.addEventListener('click', toggleAuto);
   ui.camera.addEventListener('click', toggleCamera);
@@ -389,7 +512,18 @@
     ui.track.appendChild(node);
   }
 
-  harness.resetEvolution(config.seed);
+  let restoredPopulation = false;
+  const storedPopulation = readStoredPopulation();
+  if (storedPopulation) {
+    try {
+      const info = harness.importPopulation(storedPopulation);
+      restoredPopulation = true;
+      setPopStatus(`Restored ${info.count} · ${populationLabel(storedPopulation)}`);
+    } catch (error) {
+      setPopStatus('Saved population ignored');
+    }
+  }
+  if (!restoredPopulation) harness.resetEvolution(config.seed);
   if (ui.camSpeed) ui.camSpeed.value = String(Math.round(harness.state.cameraFollow * 100));
   document.body.classList.add('ready');
   setBrainOpen(brainOpen);

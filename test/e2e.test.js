@@ -886,6 +886,116 @@ test('new generation glides the camera back to the start with acceleration and d
   await page.close();
 });
 
+test('population saves to browser storage and restores after reload', { timeout: 120000 }, async () => {
+  const { page, errors } = await openPage('?mode=headless&ui=1&brain=0&track=grand-loop');
+
+  const before = await page.evaluate(() => {
+    const h = Racer.harness;
+    h.resetEvolution(777);
+    const payload = h.exportPopulation();
+    document.getElementById('btnPopSave').click();
+    return {
+      first: payload.population[0].slice(0, 6),
+      count: payload.population.length,
+      stored: !!window.localStorage.getItem('racer.population.v1'),
+      status: document.getElementById('popStatus').textContent
+    };
+  });
+  assert.equal(before.stored, true);
+  assert.ok(before.status.startsWith('Saved'), before.status);
+
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForFunction(() => window.Racer && window.Racer.ready);
+  const restored = await page.evaluate(() => {
+    const payload = Racer.harness.exportPopulation();
+    return {
+      track: Racer.harness.track.id,
+      gen: Racer.harness.state.gen,
+      count: payload ? payload.population.length : 0,
+      first: payload ? payload.population[0].slice(0, 6) : null,
+      status: document.getElementById('popStatus').textContent
+    };
+  });
+  assert.equal(restored.track, 'grand-loop');
+  assert.equal(restored.gen, 0);
+  assert.equal(restored.count, before.count);
+  assert.deepEqual(restored.first, before.first);
+  assert.ok(restored.status.startsWith('Restored'), restored.status);
+
+  const cleared = await page.evaluate(() => {
+    document.getElementById('btnPopClear').click();
+    return {
+      stored: !!window.localStorage.getItem('racer.population.v1'),
+      status: document.getElementById('popStatus').textContent
+    };
+  });
+  assert.equal(cleared.stored, false);
+  assert.equal(cleared.status, 'Random population');
+
+  await page.evaluate(() => {
+    window.localStorage.setItem('racer.population.v1', '{not valid json');
+  });
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForFunction(() => window.Racer && window.Racer.ready);
+  const fallback = await page.evaluate(() => ({
+    ready: !!window.Racer.ready,
+    count: Racer.harness.getPopulation().length
+  }));
+  assert.equal(fallback.ready, true);
+  assert.ok(fallback.count > 0);
+
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('population file imports and follows to other tracks', { timeout: 120000 }, async () => {
+  const { page, errors } = await openPage('?mode=headless&ui=1&brain=0&track=grand-loop');
+
+  const payload = await page.evaluate(() => {
+    const h = Racer.harness;
+    h.resetEvolution(321);
+    return JSON.stringify(h.exportPopulation());
+  });
+  const expected = JSON.parse(payload).population[0].slice(0, 6);
+
+  await page.selectOption('#selTrack', 'narrows');
+  await page.waitForFunction(() => Racer.harness.track.id === 'narrows');
+
+  await page.setInputFiles('#popFile', {
+    name: 'population.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(payload)
+  });
+  await page.waitForFunction(() =>
+    document.getElementById('popStatus').textContent.startsWith('Loaded')
+  );
+
+  const imported = await page.evaluate(() => ({
+    track: Racer.harness.track.id,
+    gen: Racer.harness.state.gen,
+    count: Racer.harness.getPopulation().length,
+    first: Racer.harness.getPopulation()[0].slice(0, 6),
+    stored: !!window.localStorage.getItem('racer.population.v1')
+  }));
+  assert.equal(imported.track, 'narrows');
+  assert.equal(imported.gen, 0);
+  assert.ok(imported.count > 0);
+  assert.deepEqual(imported.first, expected);
+  assert.equal(imported.stored, true);
+
+  await page.selectOption('#selTrack', 'circuit');
+  await page.waitForFunction(() => Racer.harness.track.id === 'circuit');
+  const carried = await page.evaluate(() => ({
+    gen: Racer.harness.state.gen,
+    first: Racer.harness.getPopulation()[0].slice(0, 6)
+  }));
+  assert.equal(carried.gen, 0);
+  assert.deepEqual(carried.first, expected);
+
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('single-file build loads from file:// with no external assets', { timeout: 120000 }, async () => {
   const fileUrl = pathToFileURL(path.join(__dirname, '..', 'dist', 'racer.html')).href + '?mode=headless&brain=1';
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });

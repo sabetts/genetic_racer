@@ -53,6 +53,12 @@
     </label>
     <button id="btnRestart" type="button">Restart</button>
     <button id="btnSave" type="button">Save best</button>
+    <button id="btnPopSave" type="button" title="Save the whole population in this browser">Save pop</button>
+    <button id="btnPopExport" type="button" title="Download the population as JSON">Export</button>
+    <button id="btnPopImport" type="button" title="Load a population JSON file">Import</button>
+    <button id="btnPopClear" type="button" title="Forget the saved population and start random">Clear pop</button>
+    <input id="popFile" type="file" accept="application/json,.json" hidden>
+    <span id="popStatus" class="pop-status"></span>
     <button id="btnBrain" type="button">Network</button>
     <label class="check"><input id="chkBest" type="checkbox"> best only</label>
   </div>

@@ -289,6 +289,16 @@ select.select:focus {
   border: 1px solid rgba(0, 0, 0, 0.35);
 }
 
+.pop-status {
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 button {
   appearance: none;
   border: 1px solid var(--line);
@@ -404,6 +414,12 @@ body.headless.brain-open #brainPanel {
     </label>
     <button id="btnRestart" type="button">Restart</button>
     <button id="btnSave" type="button">Save best</button>
+    <button id="btnPopSave" type="button" title="Save the whole population in this browser">Save pop</button>
+    <button id="btnPopExport" type="button" title="Download the population as JSON">Export</button>
+    <button id="btnPopImport" type="button" title="Load a population JSON file">Import</button>
+    <button id="btnPopClear" type="button" title="Forget the saved population and start random">Clear pop</button>
+    <input id="popFile" type="file" accept="application/json,.json" hidden>
+    <span id="popStatus" class="pop-status"></span>
     <button id="btnBrain" type="button">Network</button>
     <label class="check"><input id="chkBest" type="checkbox"> best only</label>
   </div>
@@ -1791,7 +1807,14 @@ body.headless.brain-open #brainPanel {
     const ga = config.ga;
 
     const rngInit = mulberry32(hashSeed(baseSeed, 0x51ed));
-    let population = (options.genomes || []).slice();
+    let population = [];
+    for (const genome of options.genomes || []) {
+      if (population.length >= ga.population) break;
+      if (!genome || genome.length !== genomeLength) {
+        throw new Error(`Population genome length must be ${genomeLength}`);
+      }
+      population.push(genome instanceof Float32Array ? genome.slice() : Float32Array.from(genome));
+    }
     while (population.length < ga.population) {
       population.push(Racer.nn.randomGenome(sizes, rngInit));
     }
@@ -2154,6 +2177,7 @@ body.headless.brain-open #brainPanel {
     let autoNext = true;
     let lastBrain = null;
     let lastBrainKey = '';
+    let seedGenomes = null;
 
     function autopilot(car) {
       const lookAhead = 60 + car.speed * 0.45;
@@ -2213,7 +2237,8 @@ body.headless.brain-open #brainPanel {
       evolver = Racer.createEvolver({
         config,
         track,
-        seed: seed != null ? seed : config.seed
+        seed: seed != null ? seed : config.seed,
+        genomes: seedGenomes || undefined
       });
       episode = null;
       state.cars = [];
@@ -2512,6 +2537,75 @@ body.headless.brain-open #brainPanel {
       return null;
     }
 
+    function populationSizesMatch(payload) {
+      const sizes = Racer.nn.layerSizes(config);
+      if (!Array.isArray(payload.sizes) || payload.sizes.length !== sizes.length) return false;
+      for (let i = 0; i < sizes.length; i++) {
+        if (payload.sizes[i] !== sizes[i]) return false;
+      }
+      return true;
+    }
+
+    function parsePopulation(payload) {
+      if (!payload || payload.kind !== 'racer-population') {
+        throw new Error('Not a Racer population file');
+      }
+      if (!populationSizesMatch(payload)) {
+        throw new Error('Population is incompatible with this network');
+      }
+      const expected = Racer.nn.genomeLength(Racer.nn.layerSizes(config));
+      if (!Array.isArray(payload.population) || payload.population.length === 0) {
+        throw new Error('Population is empty');
+      }
+      const genomes = [];
+      for (const genome of payload.population) {
+        if (!genome || genome.length !== expected) {
+          throw new Error(`Genome length must be ${expected}`);
+        }
+        genomes.push(Float32Array.from(genome));
+        if (genomes.length >= config.ga.population) break;
+      }
+      return genomes;
+    }
+
+    function exportPopulation() {
+      if (!evolver || state.mode !== 'evolve' || !evolver.population.length) return null;
+      return {
+        version: 1,
+        kind: 'racer-population',
+        createdAt: new Date().toISOString(),
+        trackId: track.id,
+        trackName: track.name,
+        generation: state.gen,
+        sizes: Racer.nn.layerSizes(config),
+        sensors: config.sensors,
+        population: evolver.population.map((genome) => Array.from(genome))
+      };
+    }
+
+    function importPopulation(payload, options2) {
+      const genomes = parsePopulation(payload);
+      seedGenomes = genomes;
+      if (!options2 || options2.reset !== false) {
+        resetEvolution(options2 && options2.seed != null ? options2.seed : undefined);
+      }
+      return {
+        count: genomes.length,
+        sourceTrack: payload.trackName || payload.trackId || 'unknown',
+        sourceGeneration: payload.generation != null ? payload.generation : null
+      };
+    }
+
+    function getPopulation() {
+      if (!evolver) return [];
+      return evolver.population.map((genome) => Array.from(genome));
+    }
+
+    function clearPopulation() {
+      seedGenomes = null;
+      resetEvolution();
+    }
+
     function brainInputLabels() {
       const sensors = config.sensors.anglesDeg.map((angle) => `${angle > 0 ? '+' : ''}${angle}\u00b0`);
       return sensors.concat(['speed', 'sin', 'cos', 'lateral', 'steer']);
@@ -2632,6 +2726,10 @@ body.headless.brain-open #brainPanel {
       getStats,
       getHistory,
       getBestGenome,
+      exportPopulation,
+      importPopulation,
+      getPopulation,
+      clearPopulation,
       getLeaderBrain,
       getTrackInfo,
       snapshot,
@@ -3699,6 +3797,12 @@ body.headless.brain-open #brainPanel {
     camSpeed: el('camSpeed'),
     restart: el('btnRestart'),
     save: el('btnSave'),
+    popSave: el('btnPopSave'),
+    popExport: el('btnPopExport'),
+    popImport: el('btnPopImport'),
+    popClear: el('btnPopClear'),
+    popFile: el('popFile'),
+    popStatus: el('popStatus'),
     track: el('selTrack'),
     brain: el('btnBrain'),
     brainCar: el('brainCar'),
@@ -3713,6 +3817,7 @@ body.headless.brain-open #brainPanel {
   };
 
   const speeds = [1, 2, 4, 8, 16];
+  const POP_STORAGE_KEY = 'racer.population.v1';
   let speedIndex = 0;
   let paused = headless;
   let restartSeed = config.seed;
@@ -3952,6 +4057,113 @@ body.headless.brain-open #brainPanel {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  function setPopStatus(text) {
+    if (ui.popStatus) ui.popStatus.textContent = text || '';
+  }
+
+  function readStoredPopulation() {
+    try {
+      const raw = window.localStorage.getItem(POP_STORAGE_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function writeStoredPopulation(payload) {
+    try {
+      window.localStorage.setItem(POP_STORAGE_KEY, JSON.stringify(payload));
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function removeStoredPopulation() {
+    try {
+      window.localStorage.removeItem(POP_STORAGE_KEY);
+    } catch (error) {
+      /* storage unavailable */
+    }
+  }
+
+  function populationLabel(payload) {
+    const track = (payload && (payload.trackName || payload.trackId)) || 'saved';
+    const gen = payload && payload.generation != null ? payload.generation + 1 : '?';
+    return `${track} g${gen}`;
+  }
+
+  function downloadJson(payload, filename) {
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function savePopulation() {
+    const payload = harness.exportPopulation();
+    if (!payload) {
+      setPopStatus('No population to save');
+      return;
+    }
+    harness.importPopulation(payload, { reset: false });
+    const saved = writeStoredPopulation(payload);
+    setPopStatus(
+      saved
+        ? `Saved ${payload.population.length} · ${populationLabel(payload)}`
+        : 'Save failed (storage unavailable)'
+    );
+  }
+
+  function exportPopulationFile() {
+    const payload = harness.exportPopulation();
+    if (!payload) {
+      setPopStatus('No population to export');
+      return;
+    }
+    const gen = payload.generation != null ? payload.generation + 1 : 0;
+    downloadJson(payload, `racer-population-${payload.trackId}-g${gen}.json`);
+    setPopStatus(`Exported ${payload.population.length} genomes`);
+  }
+
+  function importPopulationFile(file) {
+    file
+      .text()
+      .then((text) => {
+        let payload;
+        try {
+          payload = JSON.parse(text);
+        } catch (error) {
+          throw new Error('File is not valid JSON');
+        }
+        const info = harness.importPopulation(payload);
+        writeStoredPopulation(payload);
+        sparkKey = '';
+        lastBrainMetaKey = '';
+        setPopStatus(`Loaded ${info.count} · ${populationLabel(payload)}`);
+        updateTrackUi();
+        refreshView();
+        setPaused(false);
+      })
+      .catch((error) => setPopStatus(`Load failed: ${error.message}`));
+  }
+
+  function clearSavedPopulation() {
+    removeStoredPopulation();
+    harness.clearPopulation();
+    sparkKey = '';
+    lastBrainMetaKey = '';
+    setPopStatus('Random population');
+    updateTrackUi();
+    refreshView();
+    setPaused(false);
+  }
+
   function setOnlyBest(value) {
     ui.onlyBest.checked = value;
     harness.setOnlyBest(value);
@@ -3961,6 +4173,15 @@ body.headless.brain-open #brainPanel {
   ui.speed.addEventListener('click', () => cycleSpeed(1));
   ui.restart.addEventListener('click', restart);
   ui.save.addEventListener('click', saveBest);
+  ui.popSave.addEventListener('click', savePopulation);
+  ui.popExport.addEventListener('click', exportPopulationFile);
+  ui.popImport.addEventListener('click', () => ui.popFile.click());
+  ui.popFile.addEventListener('change', (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (file) importPopulationFile(file);
+    e.target.value = '';
+  });
+  ui.popClear.addEventListener('click', clearSavedPopulation);
   ui.brain.addEventListener('click', () => setBrainOpen(!brainOpen));
   ui.brainAuto.addEventListener('click', toggleAuto);
   ui.camera.addEventListener('click', toggleCamera);
@@ -4038,7 +4259,18 @@ body.headless.brain-open #brainPanel {
     ui.track.appendChild(node);
   }
 
-  harness.resetEvolution(config.seed);
+  let restoredPopulation = false;
+  const storedPopulation = readStoredPopulation();
+  if (storedPopulation) {
+    try {
+      const info = harness.importPopulation(storedPopulation);
+      restoredPopulation = true;
+      setPopStatus(`Restored ${info.count} · ${populationLabel(storedPopulation)}`);
+    } catch (error) {
+      setPopStatus('Saved population ignored');
+    }
+  }
+  if (!restoredPopulation) harness.resetEvolution(config.seed);
   if (ui.camSpeed) ui.camSpeed.value = String(Math.round(harness.state.cameraFollow * 100));
   document.body.classList.add('ready');
   setBrainOpen(brainOpen);

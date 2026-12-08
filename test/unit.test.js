@@ -250,3 +250,63 @@ test('track definitions build with variable widths and bales', () => {
   const hit = baleTrack.raycast(originX, originY, dx, dy, 200);
   assert.ok(hit > 0 && hit < 95, `bale ray ${hit}`);
 });
+
+test('evolver seeds from provided genomes with pad and truncate', () => {
+  const { Racer, config, track } = setup();
+  const sizes = Racer.nn.layerSizes(config);
+  const rng = Racer.math.mulberry32(11);
+  const seedGenomes = [
+    Racer.nn.randomGenome(sizes, rng),
+    Racer.nn.randomGenome(sizes, rng),
+    Racer.nn.randomGenome(sizes, rng)
+  ];
+
+  config.ga.population = 4;
+  const seeded = Racer.createEvolver({ config, track, seed: 1, genomes: seedGenomes });
+  assert.equal(seeded.population.length, 4);
+  for (let i = 0; i < seedGenomes.length; i++) {
+    assert.deepEqual(Array.from(seeded.population[i]), Array.from(seedGenomes[i]));
+  }
+
+  config.ga.population = 2;
+  const truncated = Racer.createEvolver({ config, track, seed: 1, genomes: seedGenomes });
+  assert.equal(truncated.population.length, 2);
+
+  config.ga.population = 4;
+  const asArrays = seedGenomes.map((genome) => Array.from(genome));
+  const fromArrays = Racer.createEvolver({ config, track, seed: 1, genomes: asArrays });
+  assert.ok(ArrayBuffer.isView(fromArrays.population[0]));
+  assert.equal(fromArrays.population[0].constructor.BYTES_PER_ELEMENT, 4);
+  assert.deepEqual(Array.from(fromArrays.population[0]), Array.from(seedGenomes[0]));
+});
+
+test('harness exports, imports, and carries a population across tracks', () => {
+  const { Racer, config, track } = setup();
+  config.ga.population = 6;
+  const harness = Racer.createHarness({
+    config,
+    track,
+    renderer: { draw() { return {}; } },
+    render: false
+  });
+
+  harness.resetEvolution(99);
+  const payload = harness.exportPopulation();
+  assert.equal(payload.kind, 'racer-population');
+  assert.equal(payload.population.length, 6);
+  assert.equal(payload.population[0].length, Racer.nn.genomeLength(Racer.nn.layerSizes(config)));
+  const first = payload.population[0].slice(0, 5);
+
+  harness.clearPopulation();
+  const info = harness.importPopulation(payload);
+  assert.equal(info.count, 6);
+  assert.equal(harness.state.gen, 0);
+  assert.deepEqual(harness.getPopulation()[0].slice(0, 5), first);
+
+  harness.setTrackById('narrows');
+  assert.equal(harness.track.id, 'narrows');
+  assert.deepEqual(harness.getPopulation()[0].slice(0, 5), first);
+
+  const bad = Object.assign({}, payload, { sizes: [1, 2, 3] });
+  assert.throws(() => harness.importPopulation(bad), /incompatible/);
+});

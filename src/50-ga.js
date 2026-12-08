@@ -12,7 +12,14 @@
     const ga = config.ga;
 
     const rngInit = mulberry32(hashSeed(baseSeed, 0x51ed));
-    let population = (options.genomes || []).slice();
+    let population = [];
+    for (const genome of options.genomes || []) {
+      if (population.length >= ga.population) break;
+      if (!genome || genome.length !== genomeLength) {
+        throw new Error(`Population genome length must be ${genomeLength}`);
+      }
+      population.push(genome instanceof Float32Array ? genome.slice() : Float32Array.from(genome));
+    }
     while (population.length < ga.population) {
       population.push(Racer.nn.randomGenome(sizes, rngInit));
     }

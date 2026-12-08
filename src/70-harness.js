@@ -39,6 +39,7 @@
     let autoNext = true;
     let lastBrain = null;
     let lastBrainKey = '';
+    let seedGenomes = null;
 
     function autopilot(car) {
       const lookAhead = 60 + car.speed * 0.45;
@@ -98,7 +99,8 @@
       evolver = Racer.createEvolver({
         config,
         track,
-        seed: seed != null ? seed : config.seed
+        seed: seed != null ? seed : config.seed,
+        genomes: seedGenomes || undefined
       });
       episode = null;
       state.cars = [];
@@ -397,6 +399,75 @@
       return null;
     }
 
+    function populationSizesMatch(payload) {
+      const sizes = Racer.nn.layerSizes(config);
+      if (!Array.isArray(payload.sizes) || payload.sizes.length !== sizes.length) return false;
+      for (let i = 0; i < sizes.length; i++) {
+        if (payload.sizes[i] !== sizes[i]) return false;
+      }
+      return true;
+    }
+
+    function parsePopulation(payload) {
+      if (!payload || payload.kind !== 'racer-population') {
+        throw new Error('Not a Racer population file');
+      }
+      if (!populationSizesMatch(payload)) {
+        throw new Error('Population is incompatible with this network');
+      }
+      const expected = Racer.nn.genomeLength(Racer.nn.layerSizes(config));
+      if (!Array.isArray(payload.population) || payload.population.length === 0) {
+        throw new Error('Population is empty');
+      }
+      const genomes = [];
+      for (const genome of payload.population) {
+        if (!genome || genome.length !== expected) {
+          throw new Error(`Genome length must be ${expected}`);
+        }
+        genomes.push(Float32Array.from(genome));
+        if (genomes.length >= config.ga.population) break;
+      }
+      return genomes;
+    }
+
+    function exportPopulation() {
+      if (!evolver || state.mode !== 'evolve' || !evolver.population.length) return null;
+      return {
+        version: 1,
+        kind: 'racer-population',
+        createdAt: new Date().toISOString(),
+        trackId: track.id,
+        trackName: track.name,
+        generation: state.gen,
+        sizes: Racer.nn.layerSizes(config),
+        sensors: config.sensors,
+        population: evolver.population.map((genome) => Array.from(genome))
+      };
+    }
+
+    function importPopulation(payload, options2) {
+      const genomes = parsePopulation(payload);
+      seedGenomes = genomes;
+      if (!options2 || options2.reset !== false) {
+        resetEvolution(options2 && options2.seed != null ? options2.seed : undefined);
+      }
+      return {
+        count: genomes.length,
+        sourceTrack: payload.trackName || payload.trackId || 'unknown',
+        sourceGeneration: payload.generation != null ? payload.generation : null
+      };
+    }
+
+    function getPopulation() {
+      if (!evolver) return [];
+      return evolver.population.map((genome) => Array.from(genome));
+    }
+
+    function clearPopulation() {
+      seedGenomes = null;
+      resetEvolution();
+    }
+
     function brainInputLabels() {
       const sensors = config.sensors.anglesDeg.map((angle) => `${angle > 0 ? '+' : ''}${angle}\u00b0`);
       return sensors.concat(['speed', 'sin', 'cos', 'lateral', 'steer']);
@@ -517,6 +588,10 @@
       getStats,
       getHistory,
       getBestGenome,
+      exportPopulation,
+      importPopulation,
+      getPopulation,
+      clearPopulation,
       getLeaderBrain,
       getTrackInfo,
       snapshot,

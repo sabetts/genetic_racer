@@ -282,6 +282,16 @@ select.select:focus {
   border: 1px solid rgba(0, 0, 0, 0.35);
 }
 
+.pop-status {
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 button {
   appearance: none;
   border: 1px solid var(--line);
