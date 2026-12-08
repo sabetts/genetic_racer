@@ -216,16 +216,28 @@ select.select:focus {
 }
 
 #controls {
-  left: 50%;
-  bottom: 16px;
-  transform: translateX(-50%);
+  left: 300px;
+  right: 14px;
+  bottom: 14px;
+  width: fit-content;
+  margin-left: auto;
+  margin-right: auto;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   align-items: center;
   gap: 8px;
   padding: 8px 10px;
-  max-width: calc(100vw - 32px);
+}
+
+body:not(.map-open) #controls {
+  left: 14px;
+}
+
+@media (max-width: 360px) {
+  #controls {
+    left: 14px;
+  }
 }
 
 .lap-limit {

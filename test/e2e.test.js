@@ -472,6 +472,49 @@ test('brain panel toggles in windowed mode', async () => {
   await page.close();
 });
 
+test('controls avoid the track panel and only wrap when needed', async () => {
+  const { page, errors } = await openPage('?mode=headless&ui=1&brain=0');
+  await page.waitForTimeout(300);
+
+  const measure = () =>
+    page.evaluate(() => {
+      const rect = (id) => {
+        const r = document.getElementById(id).getBoundingClientRect();
+        return { left: r.left, right: r.right, height: r.height };
+      };
+      const controls = rect('controls');
+      const map = rect('mapPanel');
+      return {
+        controls,
+        map,
+        mapDisplay: getComputedStyle(document.getElementById('mapPanel')).display,
+        viewportWidth: window.innerWidth,
+        centerX: (controls.left + controls.right) / 2
+      };
+    });
+
+  const wide = await measure();
+  assert.equal(wide.mapDisplay, 'block');
+  assert.ok(wide.controls.left >= wide.map.right, `wide overlap ${wide.controls.left} < ${wide.map.right}`);
+  assert.ok(wide.controls.height <= 60, `wide controls wrapped: ${wide.controls.height}`);
+
+  await page.setViewportSize({ width: 900, height: 800 });
+  await page.waitForTimeout(250);
+  const narrow = await measure();
+  assert.ok(narrow.controls.left >= narrow.map.right, `narrow overlap ${narrow.controls.left} < ${narrow.map.right}`);
+  assert.ok(narrow.controls.height > 60, `narrow controls should wrap: ${narrow.controls.height}`);
+
+  await page.keyboard.press('m');
+  await page.waitForTimeout(250);
+  const noMap = await measure();
+  assert.equal(noMap.mapDisplay, 'none');
+  assert.ok(noMap.controls.height <= 60, `controls should be one line: ${noMap.controls.height}`);
+  assert.ok(Math.abs(noMap.centerX - noMap.viewportWidth / 2) < 6, `controls not centered: ${noMap.centerX}`);
+
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('large track follows the leading car with fit/follow camera', { timeout: 120000 }, async () => {
   const { page, errors } = await openPage('?mode=headless&ui=1&brain=0&track=grand-loop');
   const first = await page.evaluate(() => {
