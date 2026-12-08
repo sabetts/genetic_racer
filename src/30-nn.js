@@ -1,10 +1,10 @@
 (function (Racer) {
   'use strict';
 
-  const { clamp, sigmoid, gaussian } = Racer.math;
+  const { clamp, gaussian } = Racer.math;
 
   const EXTRA_INPUTS = 5;
-  const OUTPUTS = 3;
+  const OUTPUTS = 2;
 
   function inputSize(config) {
     return config.sensors.anglesDeg.length + EXTRA_INPUTS;
@@ -39,8 +39,7 @@
     }
     const outBias = genome.length - OUTPUTS;
     genome[outBias] = 0;
-    genome[outBias + 1] = 1.8;
-    genome[outBias + 2] = -1.8;
+    genome[outBias + 1] = 1.3;
     return genome;
   }
 
@@ -112,10 +111,13 @@
   }
 
   function actionsFromOutput(raw) {
+    const steer = Math.tanh(raw[0]);
+    const drive = Math.tanh(raw[1]);
     return {
-      steer: Math.tanh(raw[0]),
-      throttle: sigmoid(raw[1]),
-      brake: sigmoid(raw[2])
+      steer,
+      drive,
+      throttle: drive > 0 ? drive : 0,
+      brake: drive < 0 ? -drive : 0
     };
   }
 

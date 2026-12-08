@@ -185,7 +185,7 @@
       }
 
       const signedStart = Math.max(0, brain.labels.length - 4);
-      const outputActions = [brain.actions.steer, brain.actions.throttle, brain.actions.brake];
+      const outputActions = [brain.actions.steer, brain.actions.drive];
 
       for (let layerIndex = 0; layerIndex < sizes.length; layerIndex++) {
         const values = layers[layerIndex].values;
@@ -206,8 +206,8 @@
             norm = signed ? clamp(rawValue, -1, 1) : clamp(rawValue, 0, 1);
           } else if (isOutput) {
             const action = outputActions[nodeIndex] != null ? outputActions[nodeIndex] : rawValue;
-            signed = nodeIndex === 0;
-            norm = signed ? clamp(action, -1, 1) : clamp(action, 0, 1);
+            signed = true;
+            norm = clamp(action, -1, 1);
           } else {
             norm = clamp(rawValue / hiddenScales[layerIndex], -1, 1);
           }
@@ -259,7 +259,7 @@
       ctx.textAlign = 'left';
       ctx.font = '7px "Segoe UI", system-ui, sans-serif';
       const outCount = sizes[sizes.length - 1];
-      const outNames = ['STEER', 'GAS', 'BRAKE'];
+      const outNames = ['STEER', 'DRIVE'];
       const outX = right + 10;
       for (let nodeIndex = 0; nodeIndex < outCount; nodeIndex++) {
         const y = yFor(outCount, nodeIndex);
