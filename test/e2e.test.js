@@ -871,11 +871,14 @@ test('save and restore restart with the saved population', { timeout: 120000 }, 
     h.resetEvolution(777);
     const payload = h.exportPopulation();
     document.getElementById('btnSave').click();
+    const statusEl = document.getElementById('popStatus');
     return {
       first: payload.population[0].slice(0, 6),
       count: payload.population.length,
       stored: !!window.localStorage.getItem('racer.population.v1'),
-      status: document.getElementById('popStatus').textContent,
+      status: statusEl.textContent,
+      statusClass: statusEl.className,
+      statusPosition: getComputedStyle(statusEl).position,
       saveLabel: document.getElementById('btnSave').textContent,
       hasRestore: !!document.getElementById('btnRestore'),
       extras: ['btnPopExport', 'btnPopImport', 'btnPopClear', 'popFile'].filter((id) =>
@@ -885,9 +888,13 @@ test('save and restore restart with the saved population', { timeout: 120000 }, 
   });
   assert.equal(saved.stored, true);
   assert.ok(saved.status.startsWith('Saved'), saved.status);
+  assert.match(saved.statusClass, /\btoast\b/);
+  assert.match(saved.statusClass, /\bshow\b/);
+  assert.equal(saved.statusPosition, 'absolute');
   assert.equal(saved.saveLabel, 'Save');
   assert.equal(saved.hasRestore, true);
   assert.deepEqual(saved.extras, []);
+  await page.waitForFunction(() => document.getElementById('popStatus').textContent === '');
 
   await page.selectOption('#selTrack', 'narrows');
   await page.waitForFunction(() => Racer.harness.track.id === 'narrows');
@@ -930,9 +937,11 @@ test('save and restore restart with the saved population', { timeout: 120000 }, 
   await page.evaluate(() => window.localStorage.removeItem('racer.population.v1'));
   const empty = await page.evaluate(() => {
     document.getElementById('btnRestore').click();
-    return document.getElementById('popStatus').textContent;
+    const el = document.getElementById('popStatus');
+    return { text: el.textContent, cls: el.className };
   });
-  assert.equal(empty, 'No saved population');
+  assert.equal(empty.text, 'No saved population');
+  assert.match(empty.cls, /\bis-error\b/);
 
   assert.deepEqual(errors, []);
   await page.close();

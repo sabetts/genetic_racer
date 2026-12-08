@@ -78,6 +78,7 @@
   let brainOpen = headless ? params.get('brain') === '1' || (showUi && params.get('brain') !== '0') : true;
   let mapOpen = true;
   let lastBrainMetaKey = '';
+  let popStatusTimer = 0;
 
   function fmtDistance(px) {
     return `${Math.round(px)} px`;
@@ -284,8 +285,27 @@
     setPaused(false);
   }
 
-  function setPopStatus(text) {
-    if (ui.popStatus) ui.popStatus.textContent = text || '';
+  function setPopStatus(text, isError) {
+    if (!ui.popStatus) return;
+    window.clearTimeout(popStatusTimer);
+    if (!text) {
+      ui.popStatus.classList.remove('show');
+      ui.popStatus.textContent = '';
+      return;
+    }
+    ui.popStatus.textContent = text;
+    ui.popStatus.classList.toggle('is-error', !!isError);
+    void ui.popStatus.offsetWidth;
+    ui.popStatus.classList.add('show');
+    popStatusTimer = window.setTimeout(
+      () => {
+        ui.popStatus.classList.remove('show');
+        popStatusTimer = window.setTimeout(() => {
+          ui.popStatus.textContent = '';
+        }, 260);
+      },
+      isError ? 4000 : 2600
+    );
   }
 
   function readStoredPopulation() {
@@ -358,21 +378,22 @@
   function savePopulation() {
     const payload = harness.exportPopulation();
     if (!payload) {
-      setPopStatus('No population to save');
+      setPopStatus('No population to save', true);
       return;
     }
     const saved = writeStoredPopulation(payload);
     setPopStatus(
       saved
         ? `Saved ${payload.population.length} · ${populationLabel(payload)}`
-        : 'Save failed (storage unavailable)'
+        : 'Save failed (storage unavailable)',
+      !saved
     );
   }
 
   function restorePopulation() {
     const payload = readStoredPopulation();
     if (!payload) {
-      setPopStatus('No saved population');
+      setPopStatus('No saved population', true);
       return;
     }
     try {
@@ -384,7 +405,7 @@
       refreshView();
       setPaused(false);
     } catch (error) {
-      setPopStatus(`Restore failed: ${error.message}`);
+      setPopStatus(`Restore failed: ${error.message}`, true);
     }
   }
 

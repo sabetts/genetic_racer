@@ -13,6 +13,7 @@
   --muted: #8fa1b3;
   --accent: #ffd34d;
   --accent-2: #56d6a8;
+  --danger: #ff8a8a;
   color-scheme: dark;
 }
 
@@ -283,14 +284,44 @@ select.select:focus {
   cursor: default;
 }
 
-.pop-status {
-  color: var(--muted);
-  font-size: 11px;
+.toast {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 10px);
+  transform: translate(-50%, 6px);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  backdrop-filter: blur(6px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  padding: 7px 14px;
+  color: var(--ink);
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  max-width: 240px;
+  max-width: min(90vw, 420px);
   overflow: hidden;
   text-overflow: ellipsis;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 220ms ease, transform 220ms ease;
+  z-index: 1;
+}
+
+.toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.toast.is-error {
+  color: var(--danger);
+  border-color: rgba(255, 138, 138, 0.45);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    transition: none;
+  }
 }
 
 button {
@@ -400,7 +431,7 @@ body.headless.brain-open #brainPanel {
     <button id="btnRestart" type="button">Restart</button>
     <button id="btnSave" type="button" title="Save the whole population in this browser">Save</button>
     <button id="btnRestore" type="button" title="Restart the run with the saved population">Restore</button>
-    <span id="popStatus" class="pop-status"></span>
+    <div id="popStatus" class="toast" role="status" aria-live="polite"></div>
     <button id="btnBrain" type="button">Network</button>
   </div>
 
@@ -3844,6 +3875,7 @@ body.headless.brain-open #brainPanel {
   let brainOpen = headless ? params.get('brain') === '1' || (showUi && params.get('brain') !== '0') : true;
   let mapOpen = true;
   let lastBrainMetaKey = '';
+  let popStatusTimer = 0;
 
   function fmtDistance(px) {
     return `${Math.round(px)} px`;
@@ -4050,8 +4082,27 @@ body.headless.brain-open #brainPanel {
     setPaused(false);
   }
 
-  function setPopStatus(text) {
-    if (ui.popStatus) ui.popStatus.textContent = text || '';
+  function setPopStatus(text, isError) {
+    if (!ui.popStatus) return;
+    window.clearTimeout(popStatusTimer);
+    if (!text) {
+      ui.popStatus.classList.remove('show');
+      ui.popStatus.textContent = '';
+      return;
+    }
+    ui.popStatus.textContent = text;
+    ui.popStatus.classList.toggle('is-error', !!isError);
+    void ui.popStatus.offsetWidth;
+    ui.popStatus.classList.add('show');
+    popStatusTimer = window.setTimeout(
+      () => {
+        ui.popStatus.classList.remove('show');
+        popStatusTimer = window.setTimeout(() => {
+          ui.popStatus.textContent = '';
+        }, 260);
+      },
+      isError ? 4000 : 2600
+    );
   }
 
   function readStoredPopulation() {
@@ -4124,21 +4175,22 @@ body.headless.brain-open #brainPanel {
   function savePopulation() {
     const payload = harness.exportPopulation();
     if (!payload) {
-      setPopStatus('No population to save');
+      setPopStatus('No population to save', true);
       return;
     }
     const saved = writeStoredPopulation(payload);
     setPopStatus(
       saved
         ? `Saved ${payload.population.length} · ${populationLabel(payload)}`
-        : 'Save failed (storage unavailable)'
+        : 'Save failed (storage unavailable)',
+      !saved
     );
   }
 
   function restorePopulation() {
     const payload = readStoredPopulation();
     if (!payload) {
-      setPopStatus('No saved population');
+      setPopStatus('No saved population', true);
       return;
     }
     try {
@@ -4150,7 +4202,7 @@ body.headless.brain-open #brainPanel {
       refreshView();
       setPaused(false);
     } catch (error) {
-      setPopStatus(`Restore failed: ${error.message}`);
+      setPopStatus(`Restore failed: ${error.message}`, true);
     }
   }
 

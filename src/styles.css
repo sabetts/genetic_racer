@@ -6,6 +6,7 @@
   --muted: #8fa1b3;
   --accent: #ffd34d;
   --accent-2: #56d6a8;
+  --danger: #ff8a8a;
   color-scheme: dark;
 }
 
@@ -276,14 +277,44 @@ select.select:focus {
   cursor: default;
 }
 
-.pop-status {
-  color: var(--muted);
-  font-size: 11px;
+.toast {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 10px);
+  transform: translate(-50%, 6px);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  backdrop-filter: blur(6px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  padding: 7px 14px;
+  color: var(--ink);
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  max-width: 240px;
+  max-width: min(90vw, 420px);
   overflow: hidden;
   text-overflow: ellipsis;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 220ms ease, transform 220ms ease;
+  z-index: 1;
+}
+
+.toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.toast.is-error {
+  color: var(--danger);
+  border-color: rgba(255, 138, 138, 0.45);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    transition: none;
+  }
 }
 
 button {
