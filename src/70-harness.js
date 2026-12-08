@@ -29,6 +29,8 @@
         options.cameraFollow != null
           ? clamp(options.cameraFollow, 0, 1)
           : config.render.cameraFollowDefault,
+      timeLimitSeconds: options.timeLimitSeconds,
+      lapLimit: options.lapLimit != null ? Math.max(1, Math.floor(options.lapLimit)) : 2,
       runToken: 0
     };
 
@@ -100,7 +102,9 @@
         config,
         track,
         seed: seed != null ? seed : config.seed,
-        genomes: seedGenomes || undefined
+        genomes: seedGenomes || undefined,
+        timeLimitSeconds: state.timeLimitSeconds,
+        lapLimit: state.lapLimit
       });
       episode = null;
       state.cars = [];
@@ -291,6 +295,16 @@
     function setCameraFollow(value) {
       state.cameraFollow = clamp(value, 0, 1);
       render();
+    }
+
+    function setTimeLimit(value) {
+      state.timeLimitSeconds = value;
+      if (evolver && evolver.setTimeLimit) evolver.setTimeLimit(value);
+    }
+
+    function setLapLimit(value) {
+      state.lapLimit = Math.max(1, Math.floor(value || 2));
+      if (evolver && evolver.setLapLimit) evolver.setLapLimit(state.lapLimit);
     }
 
     function setTrackById(id, options2) {
@@ -581,6 +595,8 @@
       setOnlyBest,
       setCameraMode,
       setCameraFollow,
+      setTimeLimit,
+      setLapLimit,
       setTrackById,
       getTracks,
       setInput,

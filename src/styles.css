@@ -242,8 +242,8 @@ select.select:focus {
   max-width: calc(100vw - 32px);
 }
 
-.cam-follow {
-  display: inline-flex;
+.lap-limit {
+  display: none;
   align-items: center;
   gap: 6px;
   color: var(--muted);
@@ -253,33 +253,27 @@ select.select:focus {
   cursor: pointer;
 }
 
-.cam-follow input[type="range"] {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 84px;
-  height: 4px;
-  border-radius: 3px;
-  background: #24323f;
-  outline: none;
-  cursor: pointer;
+.lap-limit.active {
+  display: inline-flex;
 }
 
-.cam-follow input[type="range"]::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: var(--accent);
-  border: 1px solid rgba(0, 0, 0, 0.35);
+.lap-limit input {
+  width: 52px;
+  border: 1px solid var(--line);
+  background: #1a2530;
+  color: var(--ink);
+  border-radius: 7px;
+  padding: 5px 6px;
+  font: inherit;
 }
 
-.cam-follow input[type="range"]::-moz-range-thumb {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: var(--accent);
-  border: 1px solid rgba(0, 0, 0, 0.35);
+.lap-limit input:focus {
+  outline: 1px solid rgba(255, 211, 77, 0.5);
+}
+
+.lap-limit input:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .pop-status {

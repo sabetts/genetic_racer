@@ -779,23 +779,11 @@ test('camera pans when the leader changes', { timeout: 120000 }, async () => {
   assert.deepEqual(errors, []);
   await page.close();
 });
-test('camera follow dial softens panning and is wired to the slider', { timeout: 120000 }, async () => {
+test('camera follow smoothing changes panning and the old slider is gone', { timeout: 120000 }, async () => {
   const { page, errors } = await openPage('?mode=headless&ui=1&brain=0&track=grand-loop');
 
   const result = await page.evaluate(() => {
     const h = Racer.harness;
-
-    function setSlider(value) {
-      const input = document.getElementById('camSpeed');
-      input.value = String(value);
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    }
-
-    setSlider(0);
-    const followAtZero = h.state.cameraFollow;
-    setSlider(100);
-    const followAtMax = h.state.cameraFollow;
-    setSlider(20);
 
     function firstFrameMove(follow) {
       h.setCameraFollow(follow);
@@ -813,11 +801,10 @@ test('camera follow dial softens panning and is wired to the slider', { timeout:
 
     const slowMove = firstFrameMove(0);
     const fastMove = firstFrameMove(1);
-    return { followAtZero, followAtMax, slowMove, fastMove };
+    return { slowMove, fastMove, hasSlider: !!document.getElementById('camSpeed') };
   });
 
-  assert.equal(result.followAtZero, 0);
-  assert.equal(result.followAtMax, 1);
+  assert.equal(result.hasSlider, false);
   assert.ok(result.slowMove > 0, `slow move ${result.slowMove}`);
   assert.ok(
     result.slowMove < result.fastMove * 0.5,
@@ -991,6 +978,76 @@ test('population file imports and follows to other tracks', { timeout: 120000 },
   }));
   assert.equal(carried.gen, 0);
   assert.deepEqual(carried.first, expected);
+
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('run duration and lap limit controls work and persist', { timeout: 120000 }, async () => {
+  const { page, errors } = await openPage('?mode=headless&ui=1&brain=0&track=grand-loop');
+
+  const timed = await page.evaluate(() => {
+    const select = document.getElementById('selTime');
+    select.value = '10';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    Racer.harness.resetEvolution(5);
+    Racer.harness.startGeneration();
+    const episode = Racer.harness.episode;
+    return {
+      maxSteps: episode.maxSteps,
+      lapActive: document.getElementById('lapWrap').classList.contains('active'),
+      camelGone: !document.getElementById('camSpeed'),
+      stored: window.localStorage.getItem('racer.timeLimit.v1')
+    };
+  });
+  const dt = 1 / 60;
+  assert.equal(timed.maxSteps, Math.round(10 / dt));
+  assert.equal(timed.lapActive, false);
+  assert.equal(timed.camelGone, true);
+  assert.equal(timed.stored, '10');
+
+  const unlimited = await page.evaluate(() => {
+    const select = document.getElementById('selTime');
+    select.value = 'unlimited';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    const laps = document.getElementById('lapLimit');
+    laps.value = '3';
+    laps.dispatchEvent(new Event('change', { bubbles: true }));
+    Racer.harness.resetEvolution(5);
+    Racer.harness.startGeneration();
+    const episode = Racer.harness.episode;
+    return {
+      infinite: !Number.isFinite(episode.maxSteps),
+      lapLimit: episode.lapLimit,
+      lapActive: document.getElementById('lapWrap').classList.contains('active'),
+      storedTime: window.localStorage.getItem('racer.timeLimit.v1'),
+      storedLaps: window.localStorage.getItem('racer.lapLimit.v1')
+    };
+  });
+  assert.equal(unlimited.infinite, true);
+  assert.equal(unlimited.lapLimit, 3);
+  assert.equal(unlimited.lapActive, true);
+  assert.equal(unlimited.storedTime, 'unlimited');
+  assert.equal(unlimited.storedLaps, '3');
+
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForFunction(() => window.Racer && window.Racer.ready);
+  const restored = await page.evaluate(() => {
+    Racer.harness.startGeneration();
+    const episode = Racer.harness.episode;
+    return {
+      timeValue: document.getElementById('selTime').value,
+      lapValue: document.getElementById('lapLimit').value,
+      lapActive: document.getElementById('lapWrap').classList.contains('active'),
+      infinite: !Number.isFinite(episode.maxSteps),
+      lapLimit: episode.lapLimit
+    };
+  });
+  assert.equal(restored.timeValue, 'unlimited');
+  assert.equal(restored.lapValue, '3');
+  assert.equal(restored.lapActive, true);
+  assert.equal(restored.infinite, true);
+  assert.equal(restored.lapLimit, 3);
 
   assert.deepEqual(errors, []);
   await page.close();

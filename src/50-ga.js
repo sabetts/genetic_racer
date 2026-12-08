@@ -10,6 +10,8 @@
     const sizes = Racer.nn.layerSizes(config);
     const genomeLength = Racer.nn.genomeLength(sizes);
     const ga = config.ga;
+    let timeLimitSeconds = options.timeLimitSeconds;
+    let lapLimit = options.lapLimit != null ? Math.max(1, Math.floor(options.lapLimit)) : 2;
 
     const rngInit = mulberry32(hashSeed(baseSeed, 0x51ed));
     let population = [];
@@ -86,13 +88,24 @@
     }
 
     function beginGeneration() {
-      episode = Racer.episode.createEpisode({
+      const episodeOptions = {
         track,
         config,
         genomes: population,
-        generation
-      });
+        generation,
+        lapLimit
+      };
+      if (timeLimitSeconds !== undefined) episodeOptions.maxSeconds = timeLimitSeconds;
+      episode = Racer.episode.createEpisode(episodeOptions);
       return episode;
+    }
+
+    function setTimeLimit(value) {
+      timeLimitSeconds = value;
+    }
+
+    function setLapLimit(value) {
+      lapLimit = Math.max(1, Math.floor(value || 2));
     }
 
     function completeGeneration(ep) {
@@ -191,6 +204,8 @@
       completeGeneration,
       runGeneration,
       runGenerations,
+      setTimeLimit,
+      setLapLimit,
       getStats
     };
   }

@@ -7,7 +7,8 @@
     sim: {
       dt: 1 / 60,
       maxSeconds: 22,
-      decisionEvery: 2
+      decisionEvery: 2,
+      unlimitedStallSeconds: 10
     },
 
     track: {

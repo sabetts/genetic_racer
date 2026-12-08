@@ -47,7 +47,9 @@
     pause: el('btnPause'),
     speed: el('btnSpeed'),
     camera: el('btnCamera'),
-    camSpeed: el('camSpeed'),
+    runTime: el('selTime'),
+    lapWrap: el('lapWrap'),
+    lapLimit: el('lapLimit'),
     restart: el('btnRestart'),
     save: el('btnSave'),
     popSave: el('btnPopSave'),
@@ -71,6 +73,9 @@
 
   const speeds = [1, 2, 4, 8, 16];
   const POP_STORAGE_KEY = 'racer.population.v1';
+  const TIME_STORAGE_KEY = 'racer.timeLimit.v1';
+  const LAP_STORAGE_KEY = 'racer.lapLimit.v1';
+  const TIME_VALUES = ['default', '10', '20', '30', '45', '60', '90', '120', 'unlimited'];
   let speedIndex = 0;
   let paused = headless;
   let restartSeed = config.seed;
@@ -340,6 +345,54 @@
     }
   }
 
+  function readSetting(key) {
+    try {
+      return window.localStorage.getItem(key);
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function writeSetting(key, value) {
+    try {
+      window.localStorage.setItem(key, value);
+    } catch (error) {
+      /* storage unavailable */
+    }
+  }
+
+  function setLapControlVisibility() {
+    const unlimited = ui.runTime.value === 'unlimited';
+    ui.lapWrap.classList.toggle('active', unlimited);
+    ui.lapLimit.disabled = !unlimited;
+  }
+
+  function applyTimeSetting(value, persist) {
+    let limit;
+    if (value === 'default') limit = undefined;
+    else if (value === 'unlimited') limit = null;
+    else limit = Number(value);
+    harness.setTimeLimit(limit);
+    setLapControlVisibility();
+    if (persist !== false) writeSetting(TIME_STORAGE_KEY, value);
+  }
+
+  function applyLapSetting(value, persist) {
+    const laps = Math.max(1, Math.min(99, Math.floor(Number(value) || 2)));
+    ui.lapLimit.value = String(laps);
+    harness.setLapLimit(laps);
+    if (persist !== false) writeSetting(LAP_STORAGE_KEY, String(laps));
+  }
+
+  function restoreRunSettings() {
+    const storedTime = readSetting(TIME_STORAGE_KEY);
+    ui.runTime.value = TIME_VALUES.includes(storedTime) ? storedTime : 'default';
+    const storedLaps = Math.floor(Number(readSetting(LAP_STORAGE_KEY)));
+    ui.lapLimit.value = String(storedLaps >= 1 ? Math.min(99, storedLaps) : 2);
+    applyTimeSetting(ui.runTime.value, false);
+    applyLapSetting(ui.lapLimit.value, false);
+  }
+
   function populationLabel(payload) {
     const track = (payload && (payload.trackName || payload.trackId)) || 'saved';
     const gen = payload && payload.generation != null ? payload.generation + 1 : '?';
@@ -438,9 +491,8 @@
   ui.brain.addEventListener('click', () => setBrainOpen(!brainOpen));
   ui.brainAuto.addEventListener('click', toggleAuto);
   ui.camera.addEventListener('click', toggleCamera);
-  ui.camSpeed.addEventListener('input', (e) => {
-    harness.setCameraFollow(Number(e.target.value) / 100);
-  });
+  ui.runTime.addEventListener('change', (e) => applyTimeSetting(e.target.value, true));
+  ui.lapLimit.addEventListener('change', (e) => applyLapSetting(e.target.value, true));
   ui.track.addEventListener('change', (e) => applyTrack(e.target.value));
   ui.onlyBest.addEventListener('change', (e) => setOnlyBest(e.target.checked));
 
@@ -512,6 +564,7 @@
     ui.track.appendChild(node);
   }
 
+  restoreRunSettings();
   let restoredPopulation = false;
   const storedPopulation = readStoredPopulation();
   if (storedPopulation) {
@@ -524,7 +577,6 @@
     }
   }
   if (!restoredPopulation) harness.resetEvolution(config.seed);
-  if (ui.camSpeed) ui.camSpeed.value = String(Math.round(harness.state.cameraFollow * 100));
   document.body.classList.add('ready');
   setBrainOpen(brainOpen);
   setMapOpen(mapOpen);

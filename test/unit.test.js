@@ -310,3 +310,50 @@ test('harness exports, imports, and carries a population across tracks', () => {
   const bad = Object.assign({}, payload, { sizes: [1, 2, 3] });
   assert.throws(() => harness.importPopulation(bad), /incompatible/);
 });
+
+test('episode time limits support overrides and unlimited laps', () => {
+  const { Racer, config, track } = setup();
+  const sizes = Racer.nn.layerSizes(config);
+  const genomes = [Racer.nn.randomGenome(sizes, Racer.math.mulberry32(3))];
+  const dt = config.sim.dt;
+
+  const timed = Racer.episode.createEpisode({ track, config, genomes, maxSeconds: 3 });
+  assert.equal(timed.maxSteps, Math.round(3 / dt));
+  assert.equal(timed.unlimited, false);
+
+  const unlimited = Racer.episode.createEpisode({
+    track,
+    config,
+    genomes,
+    maxSeconds: null,
+    lapLimit: 2
+  });
+  assert.equal(unlimited.maxSteps, Infinity);
+  assert.equal(unlimited.lapLimit, 2);
+  assert.equal(unlimited.unlimited, true);
+
+  const fallback = Racer.episode.createEpisode({ track, config, genomes });
+  assert.equal(
+    fallback.maxSteps,
+    Math.round((track.maxSeconds || config.sim.maxSeconds) / dt)
+  );
+});
+
+test('unlimited episode finishes cars at the lap limit', () => {
+  const { Racer, config, track } = setup();
+  const sizes = Racer.nn.layerSizes(config);
+  const genomes = [Racer.nn.randomGenome(sizes, Racer.math.mulberry32(4))];
+  const episode = Racer.episode.createEpisode({
+    track,
+    config,
+    genomes,
+    maxSeconds: null,
+    lapLimit: 2
+  });
+
+  episode.cars[0].maxProgress = track.totalLength * 2;
+  episode.tick(1);
+  assert.equal(episode.cars[0].finished, true);
+  episode.tick(1);
+  assert.equal(episode.done, true);
+});

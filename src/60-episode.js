@@ -8,8 +8,21 @@
     const generation = options.generation || 0;
     const dt = config.sim.dt;
     const decisionEvery = Math.max(1, Math.floor(config.sim.decisionEvery || 1));
-    const maxSteps =
-      options.maxSteps || Math.round((track.maxSeconds || config.sim.maxSeconds) / dt);
+    let maxSteps;
+    if (options.maxSteps != null) {
+      maxSteps = options.maxSteps;
+    } else if (options.maxSeconds === null || options.maxSeconds === 0) {
+      maxSteps = Infinity;
+    } else if (typeof options.maxSeconds === 'number' && isFinite(options.maxSeconds)) {
+      maxSteps = Math.max(1, Math.round(options.maxSeconds / dt));
+    } else {
+      maxSteps = Math.max(1, Math.round((track.maxSeconds || config.sim.maxSeconds) / dt));
+    }
+    const unlimited = maxSteps === Infinity;
+    const lapLimit = unlimited ? Math.max(1, Math.floor(options.lapLimit || 2)) : 0;
+    const stallSteps = unlimited
+      ? Math.max(1, Math.round((config.sim.unlimitedStallSeconds || 10) / dt))
+      : 0;
     const sizes = Racer.nn.layerSizes(config);
     const inputSize = Racer.nn.inputSize(config);
 
@@ -29,6 +42,8 @@
     let leaderIndex = 0;
     let aliveCount = cars.length;
     let finishedCount = 0;
+    const lastProgress = cars.map((car) => car.maxProgress);
+    const stallStepsByCar = new Array(cars.length).fill(0);
 
     function refresh() {
       aliveCount = 0;
@@ -72,6 +87,27 @@
           }
           car.update(car.actions, dt);
         }
+        if (unlimited) {
+          for (let i = 0; i < cars.length; i++) {
+            const car = cars[i];
+            if (!car.alive || car.finished) continue;
+            if (car.laps >= lapLimit) {
+              car.finished = true;
+              continue;
+            }
+            if (car.maxProgress > lastProgress[i] + 1e-6) {
+              lastProgress[i] = car.maxProgress;
+              stallStepsByCar[i] = 0;
+            } else {
+              stallStepsByCar[i]++;
+              if (stallStepsByCar[i] >= stallSteps) {
+                car.alive = false;
+                car.reason = 'stalled';
+                car.speed = 0;
+              }
+            }
+          }
+        }
         stepCount++;
         if (!active || stepCount >= maxSteps) {
           done = true;
@@ -105,6 +141,8 @@
       cars,
       generation,
       maxSteps,
+      lapLimit,
+      unlimited,
       get stepCount() {
         return stepCount;
       },

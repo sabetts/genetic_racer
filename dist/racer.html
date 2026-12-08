@@ -249,8 +249,8 @@ select.select:focus {
   max-width: calc(100vw - 32px);
 }
 
-.cam-follow {
-  display: inline-flex;
+.lap-limit {
+  display: none;
   align-items: center;
   gap: 6px;
   color: var(--muted);
@@ -260,33 +260,27 @@ select.select:focus {
   cursor: pointer;
 }
 
-.cam-follow input[type="range"] {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 84px;
-  height: 4px;
-  border-radius: 3px;
-  background: #24323f;
-  outline: none;
-  cursor: pointer;
+.lap-limit.active {
+  display: inline-flex;
 }
 
-.cam-follow input[type="range"]::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: var(--accent);
-  border: 1px solid rgba(0, 0, 0, 0.35);
+.lap-limit input {
+  width: 52px;
+  border: 1px solid var(--line);
+  background: #1a2530;
+  color: var(--ink);
+  border-radius: 7px;
+  padding: 5px 6px;
+  font: inherit;
 }
 
-.cam-follow input[type="range"]::-moz-range-thumb {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: var(--accent);
-  border: 1px solid rgba(0, 0, 0, 0.35);
+.lap-limit input:focus {
+  outline: 1px solid rgba(255, 211, 77, 0.5);
+}
+
+.lap-limit input:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .pop-status {
@@ -408,9 +402,20 @@ body.headless.brain-open #brainPanel {
     <button id="btnPause" type="button">Pause</button>
     <button id="btnSpeed" type="button">1×</button>
     <button id="btnCamera" type="button">Fit</button>
-    <label class="cam-follow" title="Follow camera smoothness (left = slower)">
-      Cam
-      <input id="camSpeed" type="range" min="0" max="100" step="5" value="20">
+    <select id="selTime" class="select" title="Run time limit">
+      <option value="default">Track default</option>
+      <option value="10">10s</option>
+      <option value="20">20s</option>
+      <option value="30">30s</option>
+      <option value="45">45s</option>
+      <option value="60">60s</option>
+      <option value="90">90s</option>
+      <option value="120">120s</option>
+      <option value="unlimited">Unlimited</option>
+    </select>
+    <label id="lapWrap" class="lap-limit" title="Laps before finishing (Unlimited only)">
+      Laps
+      <input id="lapLimit" type="number" min="1" max="99" step="1" value="2">
     </label>
     <button id="btnRestart" type="button">Restart</button>
     <button id="btnSave" type="button">Save best</button>
@@ -437,7 +442,8 @@ body.headless.brain-open #brainPanel {
     sim: {
       dt: 1 / 60,
       maxSeconds: 22,
-      decisionEvery: 2
+      decisionEvery: 2,
+      unlimitedStallSeconds: 10
     },
 
     track: {
@@ -1805,6 +1811,8 @@ body.headless.brain-open #brainPanel {
     const sizes = Racer.nn.layerSizes(config);
     const genomeLength = Racer.nn.genomeLength(sizes);
     const ga = config.ga;
+    let timeLimitSeconds = options.timeLimitSeconds;
+    let lapLimit = options.lapLimit != null ? Math.max(1, Math.floor(options.lapLimit)) : 2;
 
     const rngInit = mulberry32(hashSeed(baseSeed, 0x51ed));
     let population = [];
@@ -1881,13 +1889,24 @@ body.headless.brain-open #brainPanel {
     }
 
     function beginGeneration() {
-      episode = Racer.episode.createEpisode({
+      const episodeOptions = {
         track,
         config,
         genomes: population,
-        generation
-      });
+        generation,
+        lapLimit
+      };
+      if (timeLimitSeconds !== undefined) episodeOptions.maxSeconds = timeLimitSeconds;
+      episode = Racer.episode.createEpisode(episodeOptions);
       return episode;
+    }
+
+    function setTimeLimit(value) {
+      timeLimitSeconds = value;
+    }
+
+    function setLapLimit(value) {
+      lapLimit = Math.max(1, Math.floor(value || 2));
     }
 
     function completeGeneration(ep) {
@@ -1986,6 +2005,8 @@ body.headless.brain-open #brainPanel {
       completeGeneration,
       runGeneration,
       runGenerations,
+      setTimeLimit,
+      setLapLimit,
       getStats
     };
   }
@@ -2005,8 +2026,21 @@ body.headless.brain-open #brainPanel {
     const generation = options.generation || 0;
     const dt = config.sim.dt;
     const decisionEvery = Math.max(1, Math.floor(config.sim.decisionEvery || 1));
-    const maxSteps =
-      options.maxSteps || Math.round((track.maxSeconds || config.sim.maxSeconds) / dt);
+    let maxSteps;
+    if (options.maxSteps != null) {
+      maxSteps = options.maxSteps;
+    } else if (options.maxSeconds === null || options.maxSeconds === 0) {
+      maxSteps = Infinity;
+    } else if (typeof options.maxSeconds === 'number' && isFinite(options.maxSeconds)) {
+      maxSteps = Math.max(1, Math.round(options.maxSeconds / dt));
+    } else {
+      maxSteps = Math.max(1, Math.round((track.maxSeconds || config.sim.maxSeconds) / dt));
+    }
+    const unlimited = maxSteps === Infinity;
+    const lapLimit = unlimited ? Math.max(1, Math.floor(options.lapLimit || 2)) : 0;
+    const stallSteps = unlimited
+      ? Math.max(1, Math.round((config.sim.unlimitedStallSeconds || 10) / dt))
+      : 0;
     const sizes = Racer.nn.layerSizes(config);
     const inputSize = Racer.nn.inputSize(config);
 
@@ -2026,6 +2060,8 @@ body.headless.brain-open #brainPanel {
     let leaderIndex = 0;
     let aliveCount = cars.length;
     let finishedCount = 0;
+    const lastProgress = cars.map((car) => car.maxProgress);
+    const stallStepsByCar = new Array(cars.length).fill(0);
 
     function refresh() {
       aliveCount = 0;
@@ -2069,6 +2105,27 @@ body.headless.brain-open #brainPanel {
           }
           car.update(car.actions, dt);
         }
+        if (unlimited) {
+          for (let i = 0; i < cars.length; i++) {
+            const car = cars[i];
+            if (!car.alive || car.finished) continue;
+            if (car.laps >= lapLimit) {
+              car.finished = true;
+              continue;
+            }
+            if (car.maxProgress > lastProgress[i] + 1e-6) {
+              lastProgress[i] = car.maxProgress;
+              stallStepsByCar[i] = 0;
+            } else {
+              stallStepsByCar[i]++;
+              if (stallStepsByCar[i] >= stallSteps) {
+                car.alive = false;
+                car.reason = 'stalled';
+                car.speed = 0;
+              }
+            }
+          }
+        }
         stepCount++;
         if (!active || stepCount >= maxSteps) {
           done = true;
@@ -2102,6 +2159,8 @@ body.headless.brain-open #brainPanel {
       cars,
       generation,
       maxSteps,
+      lapLimit,
+      unlimited,
       get stepCount() {
         return stepCount;
       },
@@ -2167,6 +2226,8 @@ body.headless.brain-open #brainPanel {
         options.cameraFollow != null
           ? clamp(options.cameraFollow, 0, 1)
           : config.render.cameraFollowDefault,
+      timeLimitSeconds: options.timeLimitSeconds,
+      lapLimit: options.lapLimit != null ? Math.max(1, Math.floor(options.lapLimit)) : 2,
       runToken: 0
     };
 
@@ -2238,7 +2299,9 @@ body.headless.brain-open #brainPanel {
         config,
         track,
         seed: seed != null ? seed : config.seed,
-        genomes: seedGenomes || undefined
+        genomes: seedGenomes || undefined,
+        timeLimitSeconds: state.timeLimitSeconds,
+        lapLimit: state.lapLimit
       });
       episode = null;
       state.cars = [];
@@ -2429,6 +2492,16 @@ body.headless.brain-open #brainPanel {
     function setCameraFollow(value) {
       state.cameraFollow = clamp(value, 0, 1);
       render();
+    }
+
+    function setTimeLimit(value) {
+      state.timeLimitSeconds = value;
+      if (evolver && evolver.setTimeLimit) evolver.setTimeLimit(value);
+    }
+
+    function setLapLimit(value) {
+      state.lapLimit = Math.max(1, Math.floor(value || 2));
+      if (evolver && evolver.setLapLimit) evolver.setLapLimit(state.lapLimit);
     }
 
     function setTrackById(id, options2) {
@@ -2719,6 +2792,8 @@ body.headless.brain-open #brainPanel {
       setOnlyBest,
       setCameraMode,
       setCameraFollow,
+      setTimeLimit,
+      setLapLimit,
       setTrackById,
       getTracks,
       setInput,
@@ -3794,7 +3869,9 @@ body.headless.brain-open #brainPanel {
     pause: el('btnPause'),
     speed: el('btnSpeed'),
     camera: el('btnCamera'),
-    camSpeed: el('camSpeed'),
+    runTime: el('selTime'),
+    lapWrap: el('lapWrap'),
+    lapLimit: el('lapLimit'),
     restart: el('btnRestart'),
     save: el('btnSave'),
     popSave: el('btnPopSave'),
@@ -3818,6 +3895,9 @@ body.headless.brain-open #brainPanel {
 
   const speeds = [1, 2, 4, 8, 16];
   const POP_STORAGE_KEY = 'racer.population.v1';
+  const TIME_STORAGE_KEY = 'racer.timeLimit.v1';
+  const LAP_STORAGE_KEY = 'racer.lapLimit.v1';
+  const TIME_VALUES = ['default', '10', '20', '30', '45', '60', '90', '120', 'unlimited'];
   let speedIndex = 0;
   let paused = headless;
   let restartSeed = config.seed;
@@ -4087,6 +4167,54 @@ body.headless.brain-open #brainPanel {
     }
   }
 
+  function readSetting(key) {
+    try {
+      return window.localStorage.getItem(key);
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function writeSetting(key, value) {
+    try {
+      window.localStorage.setItem(key, value);
+    } catch (error) {
+      /* storage unavailable */
+    }
+  }
+
+  function setLapControlVisibility() {
+    const unlimited = ui.runTime.value === 'unlimited';
+    ui.lapWrap.classList.toggle('active', unlimited);
+    ui.lapLimit.disabled = !unlimited;
+  }
+
+  function applyTimeSetting(value, persist) {
+    let limit;
+    if (value === 'default') limit = undefined;
+    else if (value === 'unlimited') limit = null;
+    else limit = Number(value);
+    harness.setTimeLimit(limit);
+    setLapControlVisibility();
+    if (persist !== false) writeSetting(TIME_STORAGE_KEY, value);
+  }
+
+  function applyLapSetting(value, persist) {
+    const laps = Math.max(1, Math.min(99, Math.floor(Number(value) || 2)));
+    ui.lapLimit.value = String(laps);
+    harness.setLapLimit(laps);
+    if (persist !== false) writeSetting(LAP_STORAGE_KEY, String(laps));
+  }
+
+  function restoreRunSettings() {
+    const storedTime = readSetting(TIME_STORAGE_KEY);
+    ui.runTime.value = TIME_VALUES.includes(storedTime) ? storedTime : 'default';
+    const storedLaps = Math.floor(Number(readSetting(LAP_STORAGE_KEY)));
+    ui.lapLimit.value = String(storedLaps >= 1 ? Math.min(99, storedLaps) : 2);
+    applyTimeSetting(ui.runTime.value, false);
+    applyLapSetting(ui.lapLimit.value, false);
+  }
+
   function populationLabel(payload) {
     const track = (payload && (payload.trackName || payload.trackId)) || 'saved';
     const gen = payload && payload.generation != null ? payload.generation + 1 : '?';
@@ -4185,9 +4313,8 @@ body.headless.brain-open #brainPanel {
   ui.brain.addEventListener('click', () => setBrainOpen(!brainOpen));
   ui.brainAuto.addEventListener('click', toggleAuto);
   ui.camera.addEventListener('click', toggleCamera);
-  ui.camSpeed.addEventListener('input', (e) => {
-    harness.setCameraFollow(Number(e.target.value) / 100);
-  });
+  ui.runTime.addEventListener('change', (e) => applyTimeSetting(e.target.value, true));
+  ui.lapLimit.addEventListener('change', (e) => applyLapSetting(e.target.value, true));
   ui.track.addEventListener('change', (e) => applyTrack(e.target.value));
   ui.onlyBest.addEventListener('change', (e) => setOnlyBest(e.target.checked));
 
@@ -4259,6 +4386,7 @@ body.headless.brain-open #brainPanel {
     ui.track.appendChild(node);
   }
 
+  restoreRunSettings();
   let restoredPopulation = false;
   const storedPopulation = readStoredPopulation();
   if (storedPopulation) {
@@ -4271,7 +4399,6 @@ body.headless.brain-open #brainPanel {
     }
   }
   if (!restoredPopulation) harness.resetEvolution(config.seed);
-  if (ui.camSpeed) ui.camSpeed.value = String(Math.round(harness.state.cameraFollow * 100));
   document.body.classList.add('ready');
   setBrainOpen(brainOpen);
   setMapOpen(mapOpen);
