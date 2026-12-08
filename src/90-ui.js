@@ -326,7 +326,8 @@
     }
     const unlimitedOption = document.createElement('option');
     unlimitedOption.value = 'unlimited';
-    unlimitedOption.textContent = 'Unlimited';
+    unlimitedOption.textContent = '\u221e';
+    unlimitedOption.title = 'Unlimited (end at lap limit)';
     ui.runTime.appendChild(unlimitedOption);
     ui.runTime.value = 'default';
     setLapControlVisibility();
