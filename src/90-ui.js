@@ -319,7 +319,7 @@
     defaultOption.value = 'default';
     defaultOption.textContent = `${defaultSeconds}s`;
     ui.runTime.appendChild(defaultOption);
-    for (const seconds of [10, 20, 30, 45, 60, 90, 120]) {
+    for (const seconds of config.sim.runDurations) {
       if (seconds === defaultSeconds) continue;
       const node = document.createElement('option');
       node.value = String(seconds);

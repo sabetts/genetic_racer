@@ -125,7 +125,7 @@
     name: 'Circuit',
     camera: 'fit',
     cameraSpan: 700,
-    maxSeconds: 22,
+    maxSeconds: 20,
     width: 100,
     samplesPerSegment: 14,
     controlPoints: [
@@ -175,7 +175,7 @@
     name: 'Narrows',
     camera: 'follow',
     cameraSpan: 620,
-    maxSeconds: 28,
+    maxSeconds: 30,
     width: 112,
     widths: [
       112, 96, 72, 52, 46, 48, 64, 92,
@@ -228,7 +228,7 @@
     name: 'Twisted Snake',
     camera: 'follow',
     cameraSpan: 800,
-    maxSeconds: 32,
+    maxSeconds: 30,
     width: 80,
     samplesPerSegment: 16,
     controlPoints: [
@@ -295,7 +295,7 @@
     name: 'Intestine',
     camera: 'follow',
     cameraSpan: 680,
-    maxSeconds: 26,
+    maxSeconds: 30,
     width: 56,
     samplesPerSegment: 8,
     controlPoints: wobblePoints(850, 585, 474, 192, [
@@ -311,7 +311,7 @@
     name: 'Hairball',
     camera: 'follow',
     cameraSpan: 680,
-    maxSeconds: 26,
+    maxSeconds: 30,
     width: 100,
     samplesPerSegment: 8,
     controlPoints: wobblePoints(850, 585, 450, 204, [
@@ -327,7 +327,7 @@
     name: 'Maelstrom',
     camera: 'follow',
     cameraSpan: 680,
-    maxSeconds: 26,
+    maxSeconds: 30,
     width: 70,
     widths: widthWave(208, 70, 24, 3, 4.5),
     samplesPerSegment: 8,

@@ -202,8 +202,18 @@ test('harness exposes cached leader brain activations', () => {
   assert.ok(stale);
   assert.equal(stale.stale, true);
 });
-test('track definitions build with variable widths and bales', () => {
+test('track defaults use standard run durations', () => {
   const R = loadRacer();
+  assert.ok(Array.isArray(R.config.sim.runDurations));
+  for (const def of R.trackDefs) {
+    assert.ok(
+      R.config.sim.runDurations.includes(def.maxSeconds),
+      `${def.id} maxSeconds ${def.maxSeconds} is not a standard duration`
+    );
+  }
+});
+
+test('track definitions build with variable widths and bales', () => {  const R = loadRacer();
   assert.equal(R.trackDefs.length, 9);
   const lengths = {};
   for (const def of R.trackDefs) {

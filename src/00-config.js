@@ -6,9 +6,10 @@
 
     sim: {
       dt: 1 / 60,
-      maxSeconds: 22,
+      maxSeconds: 30,
       decisionEvery: 2,
-      unlimitedStallSeconds: 10
+      unlimitedStallSeconds: 10,
+      runDurations: [10, 20, 30, 45, 60, 90, 120]
     },
 
     track: {
