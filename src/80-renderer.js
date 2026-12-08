@@ -430,7 +430,7 @@
       ctx.fillText(parts.join('   ·   '), cssWidth - 18, 18);
       if (state.everBest != null) {
         ctx.fillStyle = COLORS.hudMuted;
-        ctx.fillText(`EVER BEST ${Math.round(state.everBest)}px`, cssWidth - 18, 38);
+        ctx.fillText(`BEST EVER ${Math.round(state.everBest)}px`, cssWidth - 18, 38);
       }
       ctx.restore();
     }
