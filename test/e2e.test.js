@@ -428,13 +428,21 @@ test('leader brain panel renders live activations', { timeout: 120000 }, async (
 test('brain panel toggles in windowed mode', async () => {
   const { page, errors } = await openPage('?ui=1');
   await page.waitForTimeout(400);
-  const opened = await page.evaluate(() => ({
+  const initial = await page.evaluate(() => ({
     display: getComputedStyle(document.getElementById('brainPanel')).display,
     map: getComputedStyle(document.getElementById('mapPanel')).display,
     active: document.getElementById('btnBrain').classList.contains('active')
   }));
+  assert.equal(initial.display, 'none');
+  assert.equal(initial.map, 'block');
+  assert.equal(initial.active, false);
+
+  await page.keyboard.press('n');
+  const opened = await page.evaluate(() => ({
+    display: getComputedStyle(document.getElementById('brainPanel')).display,
+    active: document.getElementById('btnBrain').classList.contains('active')
+  }));
   assert.equal(opened.display, 'block');
-  assert.equal(opened.map, 'block');
   assert.equal(opened.active, true);
 
   await page.keyboard.press('m');
@@ -487,7 +495,7 @@ test('large track follows the leading car with fit/follow camera', { timeout: 12
       brainDisplay: getComputedStyle(document.getElementById('brainPanel')).display,
       options: Array.from(document.querySelectorAll('#selTrack option')).map((option) => option.value),
       selected: document.getElementById('selTrack').value,
-      trackName: document.getElementById('mapName').textContent,
+      trackName: info.name,
       cameraLabel: document.getElementById('btnCamera').textContent
     };
   });
@@ -608,7 +616,7 @@ test('track selector switches layouts and resets the run', { timeout: 120000 }, 
       cameraMode: h.state.cameraMode,
       minWidth: info.minWidth,
       bales: info.baleCount,
-      mapName: document.getElementById('mapName').textContent,
+      mapName: info.name,
       selected: document.getElementById('selTrack').value,
       cameraLabel: document.getElementById('btnCamera').textContent,
       warnings: Racer.harness.track.warnings.length
@@ -637,7 +645,7 @@ test('track selector switches layouts and resets the run', { timeout: 120000 }, 
       id: info.id,
       bales: info.baleCount,
       cameraMode: h.state.cameraMode,
-      mapName: document.getElementById('mapName').textContent
+      mapName: info.name
     };
   });
   assert.equal(baleRun.id, 'bale-run');

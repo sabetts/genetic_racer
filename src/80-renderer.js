@@ -22,6 +22,7 @@
 
   function createRenderer(canvas, config) {
     const ctx = canvas.getContext('2d', { alpha: false });
+    const hudPanel = typeof document !== 'undefined' ? document.getElementById('hud') : null;
     let dpr = 1;
     let cssWidth = 0;
     let cssHeight = 0;
@@ -239,14 +240,6 @@
 
       ctx.fillStyle = COLORS.grass;
       ctx.fill(worldPath(track.innerLoop));
-
-      ctx.save();
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.045)';
-      ctx.font = '700 72px "Segoe UI", system-ui, sans-serif';
-      ctx.fillText('RACER', (track.bounds.minX + track.bounds.maxX) / 2, (track.bounds.minY + track.bounds.maxY) / 2);
-      ctx.restore();
 
       ctx.save();
       ctx.setLineDash([14, 16]);
@@ -476,7 +469,7 @@
         ctx.fillText('building track…', 32, 70);
       }
 
-      drawHud(state || {});
+      if (!hudPanel || hudPanel.offsetParent === null) drawHud(state || {});
       lastStats = {
         carsDrawn,
         width: cssWidth,

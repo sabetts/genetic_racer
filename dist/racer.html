@@ -179,32 +179,10 @@ body:not(.map-open) #mapPanel {
   display: none;
 }
 
-.map-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.map-head .hud-title {
-  margin-bottom: 0;
-}
-
-.map-name {
-  color: var(--accent-2);
-  font-size: 11px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 #minimap {
   display: block;
   width: 100%;
   aspect-ratio: 248 / 156;
-  margin-top: 6px;
-  border-top: 1px solid var(--line);
-  padding-top: 6px;
 }
 
 .map-foot {
@@ -387,7 +365,6 @@ body.headless.brain-open #brainPanel {
   <canvas id="stage"></canvas>
 
   <div id="hud" class="panel">
-    <div class="hud-title">RACER</div>
     <div class="row"><span class="label">Gen</span><span id="hudGen">–</span></div>
     <div class="row"><span class="label">Alive</span><span id="hudAlive">–</span></div>
     <div class="row"><span class="label">Best</span><span id="hudBest">–</span></div>
@@ -410,12 +387,8 @@ body.headless.brain-open #brainPanel {
   </div>
 
   <div id="mapPanel" class="panel">
-    <div class="map-head">
-      <span class="hud-title">TRACK</span>
-      <span id="mapName" class="map-name">Circuit</span>
-    </div>
     <canvas id="minimap"></canvas>
-    <div class="map-foot"><span id="mapMode">FIT</span><span id="mapCars">0 cars</span></div>
+    <div class="map-foot"><span id="mapCars">0 cars</span></div>
   </div>
 
   <div id="controls" class="panel">
@@ -2839,6 +2812,7 @@ body.headless.brain-open #brainPanel {
 
   function createRenderer(canvas, config) {
     const ctx = canvas.getContext('2d', { alpha: false });
+    const hudPanel = typeof document !== 'undefined' ? document.getElementById('hud') : null;
     let dpr = 1;
     let cssWidth = 0;
     let cssHeight = 0;
@@ -3056,14 +3030,6 @@ body.headless.brain-open #brainPanel {
 
       ctx.fillStyle = COLORS.grass;
       ctx.fill(worldPath(track.innerLoop));
-
-      ctx.save();
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.045)';
-      ctx.font = '700 72px "Segoe UI", system-ui, sans-serif';
-      ctx.fillText('RACER', (track.bounds.minX + track.bounds.maxX) / 2, (track.bounds.minY + track.bounds.maxY) / 2);
-      ctx.restore();
 
       ctx.save();
       ctx.setLineDash([14, 16]);
@@ -3293,7 +3259,7 @@ body.headless.brain-open #brainPanel {
         ctx.fillText('building track…', 32, 70);
       }
 
-      drawHud(state || {});
+      if (!hudPanel || hudPanel.offsetParent === null) drawHud(state || {});
       lastStats = {
         carsDrawn,
         width: cssWidth,
@@ -3869,8 +3835,6 @@ body.headless.brain-open #brainPanel {
     brainAuto: el('btnBrainAuto'),
     brainLegendLeft: el('brainLegendLeft'),
     brainLegendRight: el('brainLegendRight'),
-    mapName: el('mapName'),
-    mapMode: el('mapMode'),
     mapCars: el('mapCars')
   };
 
@@ -3883,7 +3847,7 @@ body.headless.brain-open #brainPanel {
   let lastDom = 0;
   let accumulator = 0;
   let sparkKey = '';
-  let brainOpen = headless ? params.get('brain') === '1' || (showUi && params.get('brain') !== '0') : true;
+  let brainOpen = params.get('brain') === '1';
   let mapOpen = true;
   let lastBrainMetaKey = '';
   let popStatusTimer = 0;
@@ -3910,7 +3874,6 @@ body.headless.brain-open #brainPanel {
     const follow = st.cameraMode === 'follow';
     ui.camera.textContent = follow ? 'Follow' : 'Fit';
     ui.camera.classList.toggle('active', follow);
-    ui.mapMode.textContent = follow ? 'FOLLOW' : 'FIT';
     drawSpark();
   }
 
@@ -4037,13 +4000,12 @@ body.headless.brain-open #brainPanel {
   function updateTrackUi() {
     const current = harness.track;
     ui.track.value = current.id;
-    ui.mapName.textContent = current.name;
     const follow = harness.state.cameraMode === 'follow';
     ui.camera.textContent = follow ? 'Follow' : 'Fit';
     ui.camera.classList.toggle('active', follow);
   }
 
-  function drawMap(force) {
+  function drawMap() {
     if (!mapOpen) return;
     const st = harness.state;
     minimap.draw({
@@ -4053,15 +4015,13 @@ body.headless.brain-open #brainPanel {
       bestIndex: st.bestIndex,
       camera: renderer.camera
     });
-    ui.mapMode.textContent = st.cameraMode === 'follow' ? 'FOLLOW' : 'FIT';
     ui.mapCars.textContent = `${minimap.stats.cars} cars`;
-    if (force) ui.mapName.textContent = harness.track.name;
   }
 
   function setMapOpen(value) {
     mapOpen = !!value;
     document.body.classList.toggle('map-open', mapOpen);
-    if (mapOpen) drawMap(true);
+    if (mapOpen) drawMap();
   }
 
   function applyTrack(id) {
@@ -4281,7 +4241,7 @@ body.headless.brain-open #brainPanel {
   function refreshView() {
     harness.render({ snapCamera: true });
     drawBrain(true);
-    drawMap(true);
+    drawMap();
     updateDom();
   }
 

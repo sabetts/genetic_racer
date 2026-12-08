@@ -61,8 +61,6 @@
     brainAuto: el('btnBrainAuto'),
     brainLegendLeft: el('brainLegendLeft'),
     brainLegendRight: el('brainLegendRight'),
-    mapName: el('mapName'),
-    mapMode: el('mapMode'),
     mapCars: el('mapCars')
   };
 
@@ -75,7 +73,7 @@
   let lastDom = 0;
   let accumulator = 0;
   let sparkKey = '';
-  let brainOpen = headless ? params.get('brain') === '1' || (showUi && params.get('brain') !== '0') : true;
+  let brainOpen = params.get('brain') === '1';
   let mapOpen = true;
   let lastBrainMetaKey = '';
   let popStatusTimer = 0;
@@ -102,7 +100,6 @@
     const follow = st.cameraMode === 'follow';
     ui.camera.textContent = follow ? 'Follow' : 'Fit';
     ui.camera.classList.toggle('active', follow);
-    ui.mapMode.textContent = follow ? 'FOLLOW' : 'FIT';
     drawSpark();
   }
 
@@ -229,13 +226,12 @@
   function updateTrackUi() {
     const current = harness.track;
     ui.track.value = current.id;
-    ui.mapName.textContent = current.name;
     const follow = harness.state.cameraMode === 'follow';
     ui.camera.textContent = follow ? 'Follow' : 'Fit';
     ui.camera.classList.toggle('active', follow);
   }
 
-  function drawMap(force) {
+  function drawMap() {
     if (!mapOpen) return;
     const st = harness.state;
     minimap.draw({
@@ -245,15 +241,13 @@
       bestIndex: st.bestIndex,
       camera: renderer.camera
     });
-    ui.mapMode.textContent = st.cameraMode === 'follow' ? 'FOLLOW' : 'FIT';
     ui.mapCars.textContent = `${minimap.stats.cars} cars`;
-    if (force) ui.mapName.textContent = harness.track.name;
   }
 
   function setMapOpen(value) {
     mapOpen = !!value;
     document.body.classList.toggle('map-open', mapOpen);
-    if (mapOpen) drawMap(true);
+    if (mapOpen) drawMap();
   }
 
   function applyTrack(id) {
@@ -473,7 +467,7 @@
   function refreshView() {
     harness.render({ snapCamera: true });
     drawBrain(true);
-    drawMap(true);
+    drawMap();
     updateDom();
   }
 

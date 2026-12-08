@@ -172,32 +172,10 @@ body:not(.map-open) #mapPanel {
   display: none;
 }
 
-.map-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.map-head .hud-title {
-  margin-bottom: 0;
-}
-
-.map-name {
-  color: var(--accent-2);
-  font-size: 11px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 #minimap {
   display: block;
   width: 100%;
   aspect-ratio: 248 / 156;
-  margin-top: 6px;
-  border-top: 1px solid var(--line);
-  padding-top: 6px;
 }
 
 .map-foot {
