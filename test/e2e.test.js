@@ -943,21 +943,27 @@ test('run duration shows the track default and resets on track switch', { timeou
 
   const initial = await page.evaluate(() => {
     const select = document.getElementById('selTime');
+    const def = Racer.harness.track.maxSeconds;
+    const options = Array.from(select.options);
+    const defaultOption = options.find((option) => option.value === 'default');
+    const times = options
+      .filter((option) => option.value !== 'unlimited')
+      .map((option) => (option.value === 'default' ? def : Number(option.value)));
     return {
       value: select.value,
-      firstLabel: select.options[0].textContent,
-      firstValue: select.options[0].value,
-      def: Racer.harness.track.maxSeconds,
-      hasTrackDefault: Array.from(select.options).some(
+      defaultLabel: defaultOption ? defaultOption.textContent : null,
+      hasTrackDefault: options.some(
         (option) => option.value === 'default' && /default/i.test(option.textContent)
       ),
-      camGone: !document.getElementById('camSpeed')
+      ordered: times.every((time, index) => index === 0 || time >= times[index - 1]),
+      camGone: !document.getElementById('camSpeed'),
+      def
     };
   });
   assert.equal(initial.value, 'default');
-  assert.equal(initial.firstValue, 'default');
-  assert.equal(initial.firstLabel, `${initial.def}s`);
+  assert.equal(initial.defaultLabel, `${initial.def}s`);
   assert.equal(initial.hasTrackDefault, false);
+  assert.equal(initial.ordered, true);
   assert.equal(initial.camGone, true);
 
   const timed = await page.evaluate(() => {
@@ -995,29 +1001,51 @@ test('run duration shows the track default and resets on track switch', { timeou
 
   await page.selectOption('#selTrack', 'narrows');
   await page.waitForFunction(() => Racer.harness.track.id === 'narrows');
-  const switched = await page.evaluate(() => ({
-    value: document.getElementById('selTime').value,
-    firstLabel: document.getElementById('selTime').options[0].textContent,
-    def: Racer.harness.track.maxSeconds,
-    timeLimit: Racer.harness.state.timeLimitSeconds,
-    lapActive: document.getElementById('lapWrap').classList.contains('active')
-  }));
+  const switched = await page.evaluate(() => {
+    const select = document.getElementById('selTime');
+    const def = Racer.harness.track.maxSeconds;
+    const options = Array.from(select.options);
+    const defaultOption = options.find((option) => option.value === 'default');
+    const times = options
+      .filter((option) => option.value !== 'unlimited')
+      .map((option) => (option.value === 'default' ? def : Number(option.value)));
+    return {
+      value: select.value,
+      defaultLabel: defaultOption ? defaultOption.textContent : null,
+      def,
+      timeLimit: Racer.harness.state.timeLimitSeconds,
+      lapActive: document.getElementById('lapWrap').classList.contains('active'),
+      ordered: times.every((time, index) => index === 0 || time >= times[index - 1])
+    };
+  });
   assert.equal(switched.value, 'default');
-  assert.equal(switched.firstLabel, `${switched.def}s`);
+  assert.equal(switched.defaultLabel, `${switched.def}s`);
   assert.equal(switched.timeLimit, undefined);
   assert.equal(switched.lapActive, false);
+  assert.equal(switched.ordered, true);
 
   await page.reload({ waitUntil: 'load' });
   await page.waitForFunction(() => window.Racer && window.Racer.ready);
-  const reloaded = await page.evaluate(() => ({
-    value: document.getElementById('selTime').value,
-    firstLabel: document.getElementById('selTime').options[0].textContent,
-    def: Racer.harness.track.maxSeconds,
-    lap: document.getElementById('lapLimit').value
-  }));
+  const reloaded = await page.evaluate(() => {
+    const select = document.getElementById('selTime');
+    const def = Racer.harness.track.maxSeconds;
+    const options = Array.from(select.options);
+    const defaultOption = options.find((option) => option.value === 'default');
+    const times = options
+      .filter((option) => option.value !== 'unlimited')
+      .map((option) => (option.value === 'default' ? def : Number(option.value)));
+    return {
+      value: select.value,
+      defaultLabel: defaultOption ? defaultOption.textContent : null,
+      def,
+      lap: document.getElementById('lapLimit').value,
+      ordered: times.every((time, index) => index === 0 || time >= times[index - 1])
+    };
+  });
   assert.equal(reloaded.value, 'default');
-  assert.equal(reloaded.firstLabel, `${reloaded.def}s`);
+  assert.equal(reloaded.defaultLabel, `${reloaded.def}s`);
   assert.equal(reloaded.lap, '2');
+  assert.equal(reloaded.ordered, true);
 
   assert.deepEqual(errors, []);
   await page.close();

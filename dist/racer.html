@@ -4078,15 +4078,13 @@ body.headless.brain-open #brainPanel {
 
   function buildTimeOptions() {
     const defaultSeconds = harness.track.maxSeconds || config.sim.maxSeconds;
+    const values = new Set(config.sim.runDurations);
+    values.add(defaultSeconds);
+    const ordered = Array.from(values).sort((a, b) => a - b);
     ui.runTime.textContent = '';
-    const defaultOption = document.createElement('option');
-    defaultOption.value = 'default';
-    defaultOption.textContent = `${defaultSeconds}s`;
-    ui.runTime.appendChild(defaultOption);
-    for (const seconds of config.sim.runDurations) {
-      if (seconds === defaultSeconds) continue;
+    for (const seconds of ordered) {
       const node = document.createElement('option');
-      node.value = String(seconds);
+      node.value = seconds === defaultSeconds ? 'default' : String(seconds);
       node.textContent = `${seconds}s`;
       ui.runTime.appendChild(node);
     }
