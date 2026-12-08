@@ -79,7 +79,7 @@ test('track geometry, sensors, and progress behave', () => {
 test('neural network shapes, determinism, and output ranges', () => {
   const { Racer, config } = setup();
   const sizes = Racer.nn.layerSizes(config);
-  assert.deepEqual(Array.from(sizes), [12, 16, 12, 2]);
+  assert.deepEqual(Array.from(sizes), [12, 16, 12, 3]);
   assert.equal(Racer.nn.inputSize(config), 12);
   assert.ok(Racer.nn.genomeLength(sizes) > 0);
 
@@ -91,7 +91,7 @@ test('neural network shapes, determinism, and output ranges', () => {
   const input = new Float32Array(12);
   const outA = Array.from(Racer.nn.forward(net, input));
   const outB = Array.from(Racer.nn.forward(net, input));
-  assert.equal(outA.length, 2);
+  assert.equal(outA.length, 3);
   assert.deepEqual(outA, outB);
   for (const value of outA) assert.ok(Number.isFinite(value));
 
@@ -176,14 +176,14 @@ test('harness exposes cached leader brain activations', () => {
   const brain = harness.getLeaderBrain();
   assert.ok(brain, 'expected a leader brain');
   assert.equal(brain.index, harness.state.leaderIndex);
-  assert.deepEqual(Array.from(brain.sizes), [12, 16, 12, 2]);
+  assert.deepEqual(Array.from(brain.sizes), [12, 16, 12, 3]);
   assert.equal(brain.labels.length, 12);
   assert.equal(brain.layers.length, 4);
   assert.equal(brain.inputs.length, 12);
-  assert.deepEqual(Array.from(brain.layers, (layer) => layer.values.length), [12, 16, 12, 2]);
-  assert.deepEqual(Array.from(brain.weights, (weights) => weights.length), [192, 192, 24]);
-  assert.deepEqual(Array.from(brain.biases, (biases) => biases.length), [16, 12, 2]);
-  assert.equal(brain.rawOutputs.length, 2);
+  assert.deepEqual(Array.from(brain.layers, (layer) => layer.values.length), [12, 16, 12, 3]);
+  assert.deepEqual(Array.from(brain.weights, (weights) => weights.length), [192, 192, 36]);
+  assert.deepEqual(Array.from(brain.biases, (biases) => biases.length), [16, 12, 3]);
+  assert.equal(brain.rawOutputs.length, 3);
   assert.ok(brain.actions.steer >= -1 && brain.actions.steer <= 1);
   assert.ok(brain.actions.throttle >= 0 && brain.actions.throttle <= 1);
   assert.ok(brain.actions.brake >= 0 && brain.actions.brake <= 1);

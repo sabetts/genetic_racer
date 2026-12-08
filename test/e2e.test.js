@@ -311,18 +311,18 @@ test('leader brain panel renders live activations', { timeout: 120000 }, async (
   assert.equal(first.panel, 'block');
   assert.match(first.car, /car \d+/);
   assert.match(first.meta, /G1/);
-  assert.deepEqual(Array.from(first.brain.sizes), [12, 16, 12, 2]);
-  assert.deepEqual(first.brain.layers, [12, 16, 12, 2]);
+  assert.deepEqual(Array.from(first.brain.sizes), [12, 16, 12, 3]);
+  assert.deepEqual(first.brain.layers, [12, 16, 12, 3]);
   assert.equal(first.brain.inputs.length, 12);
   assert.equal(first.brain.hidden.length, 16);
-  assert.equal(first.brain.rawOutputs.length, 2);
+  assert.equal(first.brain.rawOutputs.length, 3);
   assert.ok(first.brain.actions.steer >= -1 && first.brain.actions.steer <= 1);
   assert.ok(first.brain.actions.throttle >= 0 && first.brain.actions.throttle <= 1);
   assert.ok(first.brain.actions.brake >= 0 && first.brain.actions.brake <= 1);
   for (const value of first.brain.inputs) assert.ok(Number.isFinite(value));
   for (const value of first.brain.hidden) assert.ok(Number.isFinite(value));
-  assert.equal(first.view.nodes, 42);
-  assert.equal(first.view.edges, 408);
+  assert.equal(first.view.nodes, 43);
+  assert.equal(first.view.edges, 420);
 
   const initialMode = await page.evaluate(() => ({
     auto: Racer.brainView.auto,
