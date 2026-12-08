@@ -16,7 +16,6 @@
     baleBand: '#8c7334',
     baleShadow: 'rgba(0, 0, 0, 0.28)',
     centerline: 'rgba(233, 240, 248, 0.22)',
-    best: '#ffd34d',
     hud: 'rgba(232, 238, 245, 0.85)',
     hudMuted: 'rgba(143, 161, 179, 0.8)'
   };
@@ -369,13 +368,11 @@
       const len = config.car.length;
       const wid = config.car.width;
 
+      const hue = (index * 47) % 360;
+      ctx.fillStyle = car.alive ? `hsla(${hue}, 38%, 62%, 0.7)` : 'rgba(90, 100, 110, 0.35)';
       if (isBest) {
         ctx.shadowColor = 'rgba(255, 211, 77, 0.75)';
         ctx.shadowBlur = 14;
-        ctx.fillStyle = COLORS.best;
-      } else {
-        const hue = (index * 47) % 360;
-        ctx.fillStyle = car.alive ? `hsla(${hue}, 38%, 62%, 0.7)` : 'rgba(90, 100, 110, 0.35)';
       }
 
       ctx.beginPath();
