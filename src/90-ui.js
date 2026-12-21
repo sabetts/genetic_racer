@@ -7,8 +7,13 @@
   if (headless) document.body.classList.add('headless');
   if (showUi) document.body.classList.add('show-ui');
 
+  const COMPACT_QUERY = '(max-width: 860px), (pointer: coarse) and (max-width: 1366px)';
+  const compactQuery = window.matchMedia(COMPACT_QUERY);
+  const isCompact = () => compactQuery.matches;
+
   const config = Racer.config;
   const canvas = document.getElementById('stage');
+  const controls = document.getElementById('controls');
   const spark = document.getElementById('spark');
   const brainCanvas = document.getElementById('brainCanvas');
   const minimapCanvas = document.getElementById('minimap');
@@ -56,12 +61,18 @@
     popStatus: el('popStatus'),
     track: el('selTrack'),
     brain: el('btnBrain'),
+    brainClose: el('btnBrainClose'),
     brainCar: el('brainCar'),
     brainMeta: el('brainMeta'),
     brainAuto: el('btnBrainAuto'),
     brainLegendLeft: el('brainLegendLeft'),
     brainLegendRight: el('brainLegendRight'),
-    mapCars: el('mapCars')
+    map: el('btnMap'),
+    mapClose: el('btnMapClose'),
+    mapCars: el('mapCars'),
+    more: el('btnMore'),
+    runClose: el('btnRunClose'),
+    backdrop: el('sheetBackdrop')
   };
 
   const speeds = [1, 2, 4, 8, 16];
@@ -74,7 +85,8 @@
   let accumulator = 0;
   let sparkKey = '';
   let brainOpen = params.get('brain') === '1';
-  let mapOpen = true;
+  let mapOpen = !isCompact();
+  let moreOpen = false;
   let lastBrainMetaKey = '';
   let popStatusTimer = 0;
 
@@ -193,15 +205,56 @@
       `${Math.round(brain.progress)}px · ${Math.round(brain.speed)}px/s${stateLabel}`;
   }
 
-  function setBrainOpen(value) {
-    brainOpen = !!value;
+  function closeCompactPeers(keep) {
+    if (!isCompact()) return;
+    if (keep !== 'more') moreOpen = false;
+    if (keep !== 'brain') brainOpen = false;
+    if (keep !== 'map') mapOpen = false;
+  }
+
+  function syncSheetUi() {
+    document.body.classList.toggle('more-open', moreOpen);
     document.body.classList.toggle('brain-open', brainOpen);
+    document.body.classList.toggle('map-open', mapOpen);
+    document.body.classList.toggle(
+      'sheet-open',
+      isCompact() && (moreOpen || brainOpen || mapOpen)
+    );
+    ui.more.classList.toggle('active', moreOpen);
+    ui.more.setAttribute('aria-expanded', String(moreOpen));
+    ui.map.classList.toggle('active', mapOpen);
+    ui.map.setAttribute('aria-expanded', String(mapOpen));
     ui.brain.classList.toggle('active', brainOpen);
+    ui.brain.setAttribute('aria-expanded', String(brainOpen));
+  }
+
+  function setBrainOpen(value) {
+    const next = !!value;
+    if (next) closeCompactPeers('brain');
+    brainOpen = next;
+    syncSheetUi();
     lastBrainMetaKey = '';
     if (brainOpen) {
       brainView.resize();
       drawBrain(true);
     }
+  }
+
+  function setMoreOpen(value) {
+    const next = !!value;
+    if (next) closeCompactPeers('more');
+    moreOpen = next;
+    syncSheetUi();
+  }
+
+  function closeCompactSheets(focusToggle) {
+    if (!isCompact()) return;
+    const toggle = moreOpen ? ui.more : brainOpen ? ui.brain : mapOpen ? ui.map : null;
+    moreOpen = false;
+    brainOpen = false;
+    mapOpen = false;
+    syncSheetUi();
+    if (focusToggle && toggle) toggle.focus();
   }
 
   function syncAutoUi() {
@@ -245,8 +298,10 @@
   }
 
   function setMapOpen(value) {
-    mapOpen = !!value;
-    document.body.classList.toggle('map-open', mapOpen);
+    const next = !!value;
+    if (next) closeCompactPeers('map');
+    mapOpen = next;
+    syncSheetUi();
     if (mapOpen) drawMap();
   }
 
@@ -409,13 +464,33 @@
   ui.save.addEventListener('click', savePopulation);
   ui.restore.addEventListener('click', restorePopulation);
   ui.brain.addEventListener('click', () => setBrainOpen(!brainOpen));
+  ui.brainClose.addEventListener('click', () => {
+    setBrainOpen(false);
+    ui.brain.focus();
+  });
   ui.brainAuto.addEventListener('click', toggleAuto);
+  ui.map.addEventListener('click', () => setMapOpen(!mapOpen));
+  ui.mapClose.addEventListener('click', () => {
+    setMapOpen(false);
+    ui.map.focus();
+  });
+  ui.more.addEventListener('click', () => setMoreOpen(!moreOpen));
+  ui.runClose.addEventListener('click', () => {
+    setMoreOpen(false);
+    ui.more.focus();
+  });
+  ui.backdrop.addEventListener('click', () => closeCompactSheets(true));
   ui.camera.addEventListener('click', toggleCamera);
   ui.runTime.addEventListener('change', (e) => applyTimeSetting(e.target.value));
   ui.lapLimit.addEventListener('change', (e) => applyLapSetting(e.target.value));
   ui.track.addEventListener('change', (e) => applyTrack(e.target.value));
 
   window.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && isCompact() && (moreOpen || brainOpen || mapOpen)) {
+      event.preventDefault();
+      closeCompactSheets(true);
+      return;
+    }
     if (event.target && /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) return;
     const key = event.key;
     if (event.code === 'Space') {
@@ -473,6 +548,42 @@
 
   Racer.refreshView = refreshView;
 
+  function syncDockMetrics() {
+    const height = Math.ceil(controls.getBoundingClientRect().height);
+    document.documentElement.style.setProperty('--mobile-dock-height', `${height}px`);
+  }
+
+  function handleStageResize() {
+    renderer.resize();
+    brainView.resize();
+    if (mapOpen) drawMap();
+    if (headless && Racer.ready) refreshView();
+  }
+
+  function onLayoutModeChange() {
+    moreOpen = false;
+    brainOpen = false;
+    mapOpen = !isCompact();
+    syncSheetUi();
+    lastBrainMetaKey = '';
+    syncDockMetrics();
+    renderer.resize();
+    if (Racer.ready) refreshView();
+  }
+
+  if (window.ResizeObserver) {
+    new ResizeObserver(handleStageResize).observe(canvas);
+    new ResizeObserver(syncDockMetrics).observe(controls);
+  }
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', () => {
+      syncDockMetrics();
+      renderer.resize();
+    });
+  }
+  if (compactQuery.addEventListener) compactQuery.addEventListener('change', onLayoutModeChange);
+  else if (compactQuery.addListener) compactQuery.addListener(onLayoutModeChange);
+
   const trackOptions = harness.getTracks();
   for (const option of trackOptions) {
     const node = document.createElement('option');
@@ -487,6 +598,7 @@
   document.body.classList.add('ready');
   setBrainOpen(brainOpen);
   setMapOpen(mapOpen);
+  syncDockMetrics();
   syncAutoUi();
   updateTrackUi();
   refreshView();

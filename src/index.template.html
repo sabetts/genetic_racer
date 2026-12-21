@@ -2,13 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Racer — Genetic Algorithm</title>
 <!--STYLE-->
 </head>
 <body>
 <div id="app">
   <canvas id="stage"></canvas>
+  <div id="sheetBackdrop" aria-hidden="true"></div>
 
   <div id="hud" class="panel">
     <div class="row"><span class="label">Gen</span><span id="hudGen">–</span></div>
@@ -25,6 +26,7 @@
       <span class="brain-tools">
         <span id="brainCar" class="brain-car">—</span>
         <button id="btnBrainAuto" class="mini" type="button" title="Toggle adaptive gain and live edge signals">FIXED</button>
+        <button id="btnBrainClose" class="sheet-close mobile-only" type="button" aria-label="Close network panel">Close</button>
       </span>
     </div>
     <div id="brainMeta" class="brain-meta">waiting for a leader</div>
@@ -33,25 +35,46 @@
   </div>
 
   <div id="mapPanel" class="panel">
+    <div class="sheet-head">
+      <span class="sheet-title">MAP</span>
+      <button id="btnMapClose" class="sheet-close" type="button" aria-label="Close map panel">Close</button>
+    </div>
     <canvas id="minimap"></canvas>
     <div class="map-foot"><span id="mapCars">0 cars</span></div>
   </div>
 
   <div id="controls" class="panel">
-    <select id="selTrack" class="select" title="Select track"></select>
-    <button id="btnPause" type="button">Pause</button>
-    <button id="btnSpeed" type="button">1×</button>
-    <button id="btnCamera" type="button">Fit</button>
-    <select id="selTime" class="select" title="Run time limit"></select>
-    <label id="lapWrap" class="lap-limit" title="Laps before finishing (Unlimited only)">
-      Laps
-      <input id="lapLimit" type="number" min="1" max="99" step="1" value="2">
-    </label>
-    <button id="btnRestart" type="button">Restart</button>
-    <button id="btnSave" type="button" title="Save the whole population in this browser">Save</button>
-    <button id="btnRestore" type="button" title="Restart the run with the saved population">Restore</button>
+    <div class="control-primary">
+      <select id="selTrack" class="select" title="Select track" aria-label="Select track"></select>
+      <button id="btnPause" type="button">Pause</button>
+      <button id="btnSpeed" type="button">1×</button>
+    </div>
+    <div class="control-views">
+      <button id="btnCamera" type="button">Fit</button>
+      <button id="btnMap" class="mobile-only" type="button" aria-expanded="false" aria-controls="mapPanel">Map</button>
+      <button id="btnBrain" type="button" aria-expanded="false" aria-controls="brainPanel">Network</button>
+      <button id="btnMore" class="mobile-only" type="button" aria-expanded="false" aria-controls="runSheet">More</button>
+    </div>
+    <div id="runSheet" class="sheet" role="dialog" aria-label="Run settings">
+      <div class="sheet-head">
+        <span class="sheet-title">RUN SETTINGS</span>
+        <button id="btnRunClose" class="sheet-close" type="button" aria-label="Close run settings">Close</button>
+      </div>
+      <div class="run-controls">
+        <label class="run-field">
+          <span class="field-label">Time limit</span>
+          <select id="selTime" class="select" title="Run time limit" aria-label="Run time limit"></select>
+        </label>
+        <label id="lapWrap" class="lap-limit" title="Laps before finishing (Unlimited only)">
+          Laps
+          <input id="lapLimit" type="number" min="1" max="99" step="1" value="2" aria-label="Lap limit">
+        </label>
+        <button id="btnRestart" type="button">Restart</button>
+        <button id="btnSave" type="button" title="Save the whole population in this browser">Save</button>
+        <button id="btnRestore" type="button" title="Restart the run with the saved population">Restore</button>
+      </div>
+    </div>
     <div id="popStatus" class="toast" role="status" aria-live="polite"></div>
-    <button id="btnBrain" type="button">Network</button>
   </div>
 
   <div id="banner">Loading…</div>
