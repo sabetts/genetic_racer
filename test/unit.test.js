@@ -76,6 +76,46 @@ test('track geometry, sensors, and progress behave', () => {
   }
 });
 
+test('view geometry rotates landscape tracks for portrait views and centers the visual bounds', () => {
+  const { Racer, track } = setup();
+  const geometry = Racer.viewGeometry;
+  const bounds = geometry.visualBounds(track, 8);
+  assert.ok(Math.abs(bounds.minX - (track.bounds.minX - 4)) < 1e-9);
+  assert.ok(Math.abs(bounds.maxY - (track.bounds.maxY + 4)) < 1e-9);
+
+  const portraitRotation = geometry.chooseRotation(bounds, 390, 704, 12, track.startHeading, 0, false);
+  assert.ok(Math.abs(Math.abs(portraitRotation) - Math.PI / 2) < 1e-9);
+  assert.ok(portraitRotation < 0, 'start heading should point up in portrait');
+
+  const landscapeRotation = geometry.chooseRotation(
+    bounds,
+    844,
+    308,
+    12,
+    track.startHeading,
+    portraitRotation,
+    true
+  );
+  assert.equal(landscapeRotation, 0);
+
+  const camera = {
+    centerX: (bounds.minX + bounds.maxX) / 2,
+    centerY: (bounds.minY + bounds.maxY) / 2,
+    scale: geometry.fitScale(bounds, 390, 704, 12, portraitRotation),
+    rotation: portraitRotation,
+    viewX: 0,
+    viewY: 0,
+    viewW: 390,
+    viewH: 704
+  };
+  const projected = geometry.projectBounds(bounds, camera);
+  assert.ok(Math.abs((projected.minX + projected.maxX) / 2 - 195) < 1e-6);
+  assert.ok(Math.abs((projected.minY + projected.maxY) / 2 - 352) < 1e-6);
+  assert.ok(Math.abs(projected.minX - 12) < 1e-6);
+  assert.ok(Math.abs(390 - projected.maxX - 12) < 1e-6);
+  assert.ok(projected.minY > 12 && 704 - projected.maxY > 12);
+});
+
 test('neural network shapes, determinism, and output ranges', () => {
   const { Racer, config } = setup();
   const sizes = Racer.nn.layerSizes(config);

@@ -1192,7 +1192,8 @@ test('compact layout keeps the stage between header and dock across phone and ta
     { name: 'landscape', width: 844, height: 390 },
     { name: 'wide-landscape', width: 932, height: 430 },
     { name: 'small-landscape', width: 568, height: 320 },
-    { name: 'tablet', width: 768, height: 1024 }
+    { name: 'tablet', width: 768, height: 1024 },
+    { name: 'tablet-landscape', width: 1024, height: 768 }
   ];
   const primaryIds = [
     'selTrack',
@@ -1248,6 +1249,9 @@ test('compact layout keeps the stage between header and dock across phone and ta
             height: Racer.renderer.stats.height,
             visibleW: Racer.renderer.stats.camera.visibleW,
             visibleH: Racer.renderer.stats.camera.visibleH,
+            rotation: Racer.renderer.stats.camera.rotation,
+            padding: Racer.renderer.stats.camera.padding,
+            framing: Racer.renderer.stats.framing,
             boundsW: bounds.maxX - bounds.minX,
             boundsH: bounds.maxY - bounds.minY
           }
@@ -1299,6 +1303,41 @@ test('compact layout keeps the stage between header and dock across phone and ta
       `${size.name}: fit should show the full track height`
     );
 
+    const framing = layout.render.framing;
+    assert.ok(framing, `${size.name}: fit should report projected bounds`);
+    const margins = {
+      left: framing.minX,
+      right: layout.stage.width - framing.maxX,
+      top: framing.minY,
+      bottom: layout.stage.height - framing.maxY
+    };
+    assert.ok(
+      Math.abs((framing.minX + framing.maxX) / 2 - layout.stage.width / 2) <= 1,
+      `${size.name}: track should be horizontally centered in the stage`
+    );
+    assert.ok(
+      Math.abs((framing.minY + framing.maxY) / 2 - layout.stage.height / 2) <= 1,
+      `${size.name}: track should be vertically centered in the stage`
+    );
+    assert.ok(
+      Math.min(margins.left, margins.right, margins.top, margins.bottom) >=
+        layout.render.padding - 0.5,
+      `${size.name}: track encroaches on compact padding: ${JSON.stringify(margins)}`
+    );
+    assert.ok(
+      Math.abs(
+        Math.min(margins.left, margins.right, margins.top, margins.bottom) -
+          layout.render.padding
+      ) <= 1,
+      `${size.name}: track should fill the limiting stage dimension: ${JSON.stringify(margins)}`
+    );
+    const rotated = Math.abs(Math.abs(layout.render.rotation) - Math.PI / 2) < 0.01;
+    assert.equal(
+      rotated,
+      layout.stage.height > layout.stage.width,
+      `${size.name}: circuit should rotate with the stage aspect`
+    );
+
     for (const control of layout.primary) {
       assert.notEqual(control.display, 'none', `${size.name}: ${control.id} hidden`);
       assert.ok(control.width >= 44, `${size.name}: ${control.id} width ${control.width}`);
@@ -1316,6 +1355,112 @@ test('compact layout keeps the stage between header and dock across phone and ta
     assert.deepEqual(errors, [], size.name);
     await context.close();
   }
+});
+
+test('mobile fit and follow share the rotated stage framing', async () => {
+  const { context, page, errors } = await openMobilePage({
+    query: '?mode=headless&ui=1&track=grand-loop'
+  });
+
+  const portrait = await page.evaluate(() => {
+    const h = Racer.harness;
+    h.setCameraFollow(1);
+    h.startGeneration();
+    h.tick(300);
+
+    const snapshot = () => {
+      const stats = Racer.renderer.stats;
+      const camera = stats.camera;
+      return {
+        mode: camera.mode,
+        rotation: camera.rotation,
+        padding: camera.padding,
+        viewW: camera.viewW,
+        viewH: camera.viewH,
+        framing: stats.framing
+      };
+    };
+
+    h.setCameraMode('fit');
+    Racer.refreshView();
+    const fit = snapshot();
+
+    h.setCameraMode('follow');
+    Racer.refreshView();
+    const follow = snapshot();
+    const leader = h.state.cars[h.state.leaderIndex];
+    const point = Racer.renderer.project(leader.x, leader.y);
+    const offset = Math.hypot(
+      point.x - (follow.viewW / 2),
+      point.y - (follow.viewH / 2)
+    );
+    return {
+      fit,
+      follow,
+      offset,
+      limit: Math.min(follow.viewW, follow.viewH) * 0.16 + 1
+    };
+  });
+
+  assert.equal(portrait.fit.mode, 'fit');
+  assert.equal(portrait.follow.mode, 'follow');
+  assert.ok(Math.abs(Math.abs(portrait.fit.rotation) - Math.PI / 2) < 0.01);
+  assert.equal(portrait.follow.rotation, portrait.fit.rotation);
+  assert.ok(
+    portrait.offset <= portrait.limit,
+    `portrait follow offset: ${portrait.offset} limit ${portrait.limit}`
+  );
+  const f = portrait.fit.framing;
+  assert.ok(Math.abs((f.minX + f.maxX) / 2 - portrait.fit.viewW / 2) <= 1);
+  assert.ok(Math.abs((f.minY + f.maxY) / 2 - portrait.fit.viewH / 2) <= 1);
+  assert.ok(Math.abs(f.minX - portrait.fit.padding) <= 1);
+  assert.ok(Math.abs(portrait.fit.viewW - f.maxX - portrait.fit.padding) <= 1);
+
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.waitForFunction(
+    () =>
+      window.innerWidth === 844 &&
+      Racer.renderer.stats.width === 844 &&
+      Racer.renderer.stats.height < 400 &&
+      Math.abs(Racer.renderer.stats.camera.rotation) < 0.01
+  );
+
+  const landscape = await page.evaluate(() => {
+    const h = Racer.harness;
+    const followRotation = Racer.renderer.stats.camera.rotation;
+    h.setCameraMode('fit');
+    Racer.refreshView();
+    const stats = Racer.renderer.stats;
+    const camera = stats.camera;
+    const leader = h.state.cars[h.state.leaderIndex];
+    h.setCameraMode('follow');
+    Racer.refreshView();
+    const point = Racer.renderer.project(leader.x, leader.y);
+    const frame = Racer.renderer.stats.camera;
+    return {
+      followRotation,
+      rotation: camera.rotation,
+      padding: camera.padding,
+      viewW: camera.viewW,
+      viewH: camera.viewH,
+      framing: stats.framing,
+      followOffset: Math.hypot(
+        point.x - frame.viewW / 2,
+        point.y - frame.viewH / 2
+      )
+    };
+  });
+
+  assert.equal(landscape.followRotation, 0);
+  assert.equal(landscape.rotation, 0);
+  assert.ok(Math.abs((landscape.framing.minX + landscape.framing.maxX) / 2 - landscape.viewW / 2) <= 1);
+  assert.ok(Math.abs((landscape.framing.minY + landscape.framing.maxY) / 2 - landscape.viewH / 2) <= 1);
+  assert.ok(Math.abs(landscape.framing.minY - landscape.padding) <= 1);
+  assert.ok(Math.abs(landscape.viewH - landscape.framing.maxY - landscape.padding) <= 1);
+  assert.ok(landscape.followOffset <= Math.min(landscape.viewW, landscape.viewH) * 0.16 + 1);
+
+  assert.deepEqual(errors, []);
+  await context.close();
 });
 
 test('compact map, network, and run sheets work by touch and stay exclusive', async () => {

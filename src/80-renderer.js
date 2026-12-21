@@ -20,9 +20,94 @@
     hudMuted: 'rgba(143, 161, 179, 0.8)'
   };
 
+  const viewGeometry = {
+    visualBounds(track, edgeWidth) {
+      const bounds = track.bounds;
+      const margin = Math.max(0, edgeWidth || 0) / 2;
+      return {
+        minX: bounds.minX - margin,
+        minY: bounds.minY - margin,
+        maxX: bounds.maxX + margin,
+        maxY: bounds.maxY + margin
+      };
+    },
+
+    rotatedSize(bounds, rotation) {
+      const bw = bounds.maxX - bounds.minX;
+      const bh = bounds.maxY - bounds.minY;
+      const c = Math.abs(Math.cos(rotation || 0));
+      const s = Math.abs(Math.sin(rotation || 0));
+      return { width: bw * c + bh * s, height: bw * s + bh * c };
+    },
+
+    fitScale(bounds, width, height, padding, rotation) {
+      const size = viewGeometry.rotatedSize(bounds, rotation);
+      return Math.min(
+        (width - padding * 2) / Math.max(1, size.width),
+        (height - padding * 2) / Math.max(1, size.height)
+      );
+    },
+
+    signedQuarterTurn(startHeading, width, height) {
+      const hx = Math.cos(startHeading);
+      const hy = Math.sin(startHeading);
+      const portrait = height >= width;
+      const plusScore = portrait ? -hx : -hy;
+      const minusScore = portrait ? hx : hy;
+      return plusScore >= minusScore ? Math.PI / 2 : -Math.PI / 2;
+    },
+
+    chooseRotation(bounds, width, height, padding, startHeading, previous, sameTrack) {
+      const scale0 = viewGeometry.fitScale(bounds, width, height, padding, 0);
+      const scale90 = viewGeometry.fitScale(bounds, width, height, padding, Math.PI / 2);
+      const wasRotated =
+        sameTrack === true && Math.abs(Math.abs(previous || 0) - Math.PI / 2) < 0.01;
+      const rotate = wasRotated ? !(scale0 > scale90 * 1.06) : scale90 > scale0 * 1.06;
+      return rotate
+        ? viewGeometry.signedQuarterTurn(startHeading || 0, width, height)
+        : 0;
+    },
+
+    projectPoint(x, y, camera) {
+      const dx = x - camera.centerX;
+      const dy = y - camera.centerY;
+      const cos = Math.cos(camera.rotation || 0);
+      const sin = Math.sin(camera.rotation || 0);
+      const rx = dx * cos - dy * sin;
+      const ry = dx * sin + dy * cos;
+      return {
+        x: camera.viewX + camera.viewW / 2 + rx * camera.scale,
+        y: camera.viewY + camera.viewH / 2 + ry * camera.scale
+      };
+    },
+
+    projectBounds(bounds, camera) {
+      const xs = [bounds.minX, bounds.maxX];
+      const ys = [bounds.minY, bounds.maxY];
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const x of xs) {
+        for (const y of ys) {
+          const p = viewGeometry.projectPoint(x, y, camera);
+          if (p.x < minX) minX = p.x;
+          if (p.x > maxX) maxX = p.x;
+          if (p.y < minY) minY = p.y;
+          if (p.y > maxY) maxY = p.y;
+        }
+      }
+      return { minX, minY, maxX, maxY };
+    }
+  };
+
   function createRenderer(canvas, config) {
     const ctx = canvas.getContext('2d', { alpha: false });
     const hudPanel = typeof document !== 'undefined' ? document.getElementById('hud') : null;
+    const compactMedia =
+      typeof window !== 'undefined' && window.matchMedia
+        ? window.matchMedia('(max-width: 860px), (pointer: coarse) and (max-width: 1366px)')
+        : null;
     let dpr = 1;
     let cssWidth = 0;
     let cssHeight = 0;
@@ -43,7 +128,14 @@
       panning: false,
       initialized: false,
       recenter: 0,
-      runToken: -1
+      runToken: -1,
+      rotation: 0,
+      viewX: 0,
+      viewY: 0,
+      viewW: 0,
+      viewH: 0,
+      padding: 0,
+      track: null
     };
     let lastStats = { carsDrawn: 0, width: 0, height: 0, scale: 1 };
 
@@ -55,24 +147,23 @@
       canvas.height = Math.max(1, Math.round(cssHeight * dpr));
     }
 
-    function fitTarget(track) {
-      const bounds = track.bounds;
-      const bw = bounds.maxX - bounds.minX;
-      const bh = bounds.maxY - bounds.minY;
-      const pad = config.render.padding;
-      const scale = Math.min(
-        (cssWidth - pad * 2) / Math.max(1, bw),
-        (cssHeight - pad * 2) / Math.max(1, bh)
-      );
-      return {
-        mode: 'fit',
-        centerX: (bounds.minX + bounds.maxX) / 2,
-        centerY: (bounds.minY + bounds.maxY) / 2,
-        scale
-      };
+    function fitPadding() {
+      const compact = compactMedia ? compactMedia.matches : cssWidth <= 860 || cssHeight <= 500;
+      const base = compact ? config.render.compactPadding : config.render.padding;
+      return Math.max(6, Math.min(base, Math.min(cssWidth, cssHeight) * 0.08));
     }
 
-    function followTarget(track, state) {
+    function fitTarget(track, bounds, rotation, padding) {
+      const centerX = (bounds.minX + bounds.maxX) / 2;
+      const centerY = (bounds.minY + bounds.maxY) / 2;
+      const scale = Math.max(
+        0.0001,
+        viewGeometry.fitScale(bounds, cssWidth, cssHeight, padding, rotation)
+      );
+      return { mode: 'fit', centerX, centerY, scale };
+    }
+
+    function followTarget(track, state, layoutChanged) {
       const leaderIndex =
         state.leaderIndex != null && state.leaderIndex >= 0
           ? state.leaderIndex
@@ -80,9 +171,14 @@
       const car = state.cars && leaderIndex >= 0 ? state.cars[leaderIndex] : null;
       const span = track.cameraSpan || 700;
       const scale = Math.min(cssWidth, cssHeight) / span;
+      const fraction =
+        config.render.cameraFollowLookAheadFraction != null
+          ? config.render.cameraFollowLookAheadFraction
+          : 0.16;
+      const maxLook = (Math.min(cssWidth, cssHeight) * fraction) / scale;
 
       if (!car) {
-        if (camera.initialized && camera.mode === 'follow') {
+        if (!layoutChanged && camera.initialized && camera.mode === 'follow') {
           return {
             mode: 'follow',
             centerX: camera.targetCenterX,
@@ -90,7 +186,7 @@
             scale: camera.targetScale
           };
         }
-        const look = config.render.cameraLookAhead;
+        const look = Math.min(config.render.cameraLookAhead, maxLook);
         return {
           mode: 'follow',
           centerX: track.startX + Math.cos(track.startHeading) * look,
@@ -99,7 +195,10 @@
         };
       }
 
-      const look = config.render.cameraLookAhead * 0.55 + car.speed * 0.28;
+      const look = Math.min(
+        config.render.cameraLookAhead * 0.55 + car.speed * 0.28,
+        maxLook
+      );
       return {
         mode: 'follow',
         centerX: car.x + Math.cos(car.heading) * look,
@@ -109,10 +208,18 @@
     }
 
     function updateCameraTransform() {
-      camera.ox = cssWidth / 2 - camera.centerX * camera.scale;
-      camera.oy = cssHeight / 2 - camera.centerY * camera.scale;
-      camera.visibleW = cssWidth / camera.scale;
-      camera.visibleH = cssHeight / camera.scale;
+      const viewCx = camera.viewX + camera.viewW / 2;
+      const viewCy = camera.viewY + camera.viewH / 2;
+      camera.ox = viewCx - camera.centerX * camera.scale;
+      camera.oy = viewCy - camera.centerY * camera.scale;
+      const quarterTurn = Math.abs(Math.abs(camera.rotation) - Math.PI / 2) < 0.01;
+      if (quarterTurn) {
+        camera.visibleW = camera.viewH / camera.scale;
+        camera.visibleH = camera.viewW / camera.scale;
+      } else {
+        camera.visibleW = camera.viewW / camera.scale;
+        camera.visibleH = camera.viewH / camera.scale;
+      }
     }
 
     function smoothDampAxis(current, target, velocity, smoothTime, maxSpeed, dt) {
@@ -135,7 +242,33 @@
 
     function setCamera(track, state) {
       const mode = state.cameraMode || track.camera || 'fit';
-      const target = mode === 'fit' ? fitTarget(track) : followTarget(track, state);
+      const bounds = viewGeometry.visualBounds(track, config.render.trackEdgeWidth);
+      const padding = fitPadding();
+      const rotation = viewGeometry.chooseRotation(
+        bounds,
+        cssWidth,
+        cssHeight,
+        padding,
+        track.startHeading,
+        camera.rotation,
+        camera.track === track
+      );
+      const layoutChanged =
+        camera.track !== track ||
+        Math.abs(camera.viewW - cssWidth) > 0.01 ||
+        Math.abs(camera.viewH - cssHeight) > 0.01 ||
+        Math.abs(camera.rotation - rotation) > 0.0001;
+      camera.track = track;
+      camera.viewX = 0;
+      camera.viewY = 0;
+      camera.viewW = cssWidth;
+      camera.viewH = cssHeight;
+      camera.padding = padding;
+      camera.rotation = rotation;
+      const target =
+        mode === 'fit'
+          ? fitTarget(track, bounds, rotation, padding)
+          : followTarget(track, state, layoutChanged);
 
       if (state.runToken != null && state.runToken !== camera.runToken) {
         camera.runToken = state.runToken;
@@ -144,7 +277,7 @@
         }
       }
 
-      const snap = !!state.snapCamera || !camera.initialized;
+      const snap = !!state.snapCamera || !camera.initialized || layoutChanged;
       const dt = clamp(Math.max(state.dtSim || 0, state.dtReal || 0), 0, 0.5);
       if (snap) {
         camera.centerX = target.centerX;
@@ -252,11 +385,12 @@
       ctx.stroke();
       ctx.restore();
 
-      strokeLoop(track.wallLoops[0], 8, COLORS.curbLight);
-      strokeLoop(track.wallLoops[1], 8, COLORS.curbLight);
+      const edgeWidth = config.render.trackEdgeWidth || 8;
+      strokeLoop(track.wallLoops[0], edgeWidth, COLORS.curbLight);
+      strokeLoop(track.wallLoops[1], edgeWidth, COLORS.curbLight);
       ctx.save();
       ctx.setLineDash([16, 16]);
-      ctx.lineWidth = 8;
+      ctx.lineWidth = edgeWidth;
       ctx.strokeStyle = COLORS.curbDark;
       for (const loop of track.wallLoops) {
         ctx.beginPath();
@@ -438,8 +572,10 @@
       if (track) {
         setCamera(track, state);
         ctx.save();
-        ctx.translate(camera.ox, camera.oy);
+        ctx.translate(camera.viewX + camera.viewW / 2, camera.viewY + camera.viewH / 2);
+        ctx.rotate(camera.rotation);
         ctx.scale(camera.scale, camera.scale);
+        ctx.translate(-camera.centerX, -camera.centerY);
         drawTrack(track);
 
         if (state.cars) {
@@ -470,11 +606,18 @@
       }
 
       if (!hudPanel || hudPanel.offsetParent === null) drawHud(state || {});
+      const framing = track
+        ? viewGeometry.projectBounds(
+            viewGeometry.visualBounds(track, config.render.trackEdgeWidth),
+            camera
+          )
+        : null;
       lastStats = {
         carsDrawn,
         width: cssWidth,
         height: cssHeight,
         scale: camera.scale,
+        framing,
         camera: {
           mode: camera.mode,
           centerX: camera.centerX,
@@ -488,7 +631,13 @@
           velX: camera.velX,
           velY: camera.velY,
           recenter: camera.recenter,
-          panning: camera.panning
+          panning: camera.panning,
+          rotation: camera.rotation,
+          viewX: camera.viewX,
+          viewY: camera.viewY,
+          viewW: camera.viewW,
+          viewH: camera.viewH,
+          padding: camera.padding
         }
       };
       return lastStats;
@@ -501,6 +650,9 @@
       draw,
       resize,
       resetCamera,
+      project(x, y) {
+        return viewGeometry.projectPoint(x, y, camera);
+      },
       get stats() {
         return lastStats;
       },
@@ -510,5 +662,6 @@
     };
   }
 
+  Racer.viewGeometry = viewGeometry;
   Racer.createRenderer = createRenderer;
 })(typeof globalThis !== 'undefined' ? (globalThis.Racer = globalThis.Racer || {}) : this);

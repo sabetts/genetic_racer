@@ -49,17 +49,23 @@
         return;
       }
 
-      const bounds = track.bounds;
-      const bw = bounds.maxX - bounds.minX;
-      const bh = bounds.maxY - bounds.minY;
+      const geometry = Racer.viewGeometry;
+      const bounds = geometry.visualBounds(track, config.render.trackEdgeWidth);
+      const rotation = (state.camera && state.camera.rotation) || 0;
+      const size = geometry.rotatedSize(bounds, rotation);
+      const centerX = (bounds.minX + bounds.maxX) / 2;
+      const centerY = (bounds.minY + bounds.maxY) / 2;
       const pad = 8;
-      const scale = Math.min((width - pad * 2) / bw, (height - pad * 2) / bh);
-      const ox = (width - bw * scale) / 2 - bounds.minX * scale;
-      const oy = (height - bh * scale) / 2 - bounds.minY * scale;
+      const scale = Math.min(
+        (width - pad * 2) / Math.max(1, size.width),
+        (height - pad * 2) / Math.max(1, size.height)
+      );
 
       ctx.save();
-      ctx.translate(ox, oy);
+      ctx.translate(width / 2, height / 2);
+      ctx.rotate(rotation);
       ctx.scale(scale, scale);
+      ctx.translate(-centerX, -centerY);
 
       loopPath(track.outerLoop);
       ctx.fillStyle = COLORS.asphalt;
