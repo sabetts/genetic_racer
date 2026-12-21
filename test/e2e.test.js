@@ -40,6 +40,29 @@ async function openPage(query) {
   return { page, errors };
 }
 
+async function openMobilePage(options = {}) {
+  const width = options.width || 390;
+  const height = options.height || 844;
+  const context = await browser.newContext({
+    viewport: { width, height },
+    screen: { width, height },
+    deviceScaleFactor: options.deviceScaleFactor || 2,
+    hasTouch: true,
+    isMobile: true
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.stack || error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+  await page.goto(`${baseUrl}/dist/dev.html${options.query || '?mode=headless&ui=1'}`, {
+    waitUntil: 'load'
+  });
+  await page.waitForFunction(() => window.Racer && window.Racer.ready);
+  return { context, page, errors };
+}
+
 async function canvasStats(page) {
   return page.evaluate(() => {
     const canvas = document.getElementById('stage');
@@ -1158,6 +1181,460 @@ test('single-file build loads from file:// with no external assets', { timeout: 
   assert.ok(brainPixels.alphaSamples > 100);
   await page.screenshot({ path: path.join(ARTIFACTS, 'e2e-single-file.png') });
   assert.deepEqual(failures, []);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+test('compact layout keeps the stage between header and dock across phone and tablet sizes', async () => {
+  const sizes = [
+    { name: 'portrait', width: 390, height: 844 },
+    { name: 'small-portrait', width: 360, height: 640 },
+    { name: 'tiny-portrait', width: 320, height: 568 },
+    { name: 'landscape', width: 844, height: 390 },
+    { name: 'wide-landscape', width: 932, height: 430 },
+    { name: 'small-landscape', width: 568, height: 320 },
+    { name: 'tablet', width: 768, height: 1024 }
+  ];
+  const primaryIds = [
+    'selTrack',
+    'btnPause',
+    'btnSpeed',
+    'btnCamera',
+    'btnMap',
+    'btnBrain',
+    'btnMore'
+  ];
+
+  for (const size of sizes) {
+    const { context, page, errors } = await openMobilePage(size);
+    await page.waitForTimeout(250);
+    const layout = await page.evaluate(
+      ({ primaryIds }) => {
+        const box = (id) => {
+          const node = document.getElementById(id);
+          const rect = node.getBoundingClientRect();
+          const style = getComputedStyle(node);
+          return {
+            x: rect.x,
+            y: rect.y,
+            width: rect.width,
+            height: rect.height,
+            right: rect.right,
+            bottom: rect.bottom,
+            display: style.display
+          };
+        };
+        const bounds = Racer.harness.getTrackInfo().bounds;
+        return {
+          compact: matchMedia('(max-width: 860px), (pointer: coarse) and (max-width: 1366px)').matches,
+          viewport: { width: window.innerWidth, height: window.innerHeight },
+          scroll: {
+            width: document.documentElement.scrollWidth,
+            height: document.documentElement.scrollHeight
+          },
+          bodyClass: document.body.className,
+          hud: box('hud'),
+          stage: box('stage'),
+          controls: box('controls'),
+          map: box('mapPanel'),
+          brain: box('brainPanel'),
+          run: box('runSheet'),
+          backdrop: box('sheetBackdrop'),
+          primary: primaryIds.map((id) => {
+            const node = document.getElementById(id);
+            return Object.assign(box(id), { id, fontSize: parseFloat(getComputedStyle(node).fontSize) });
+          }),
+          render: {
+            width: Racer.renderer.stats.width,
+            height: Racer.renderer.stats.height,
+            visibleW: Racer.renderer.stats.camera.visibleW,
+            visibleH: Racer.renderer.stats.camera.visibleH,
+            boundsW: bounds.maxX - bounds.minX,
+            boundsH: bounds.maxY - bounds.minY
+          }
+        };
+      },
+      { primaryIds }
+    );
+
+    assert.equal(layout.compact, true, `${size.name}: compact layout should be active`);
+    assert.equal(layout.bodyClass.includes('sheet-open'), false, `${size.name}: no sheet by default`);
+    assert.equal(layout.map.display, 'none', `${size.name}: map starts closed`);
+    assert.equal(layout.brain.display, 'none', `${size.name}: network starts closed`);
+    assert.equal(layout.run.display, 'none', `${size.name}: run sheet starts closed`);
+    assert.ok(layout.scroll.width <= layout.viewport.width, `${size.name}: horizontal overflow`);
+    assert.ok(layout.scroll.height <= layout.viewport.height, `${size.name}: vertical overflow`);
+
+    assert.ok(layout.controls.x >= -0.5, `${size.name}: dock off left edge`);
+    assert.ok(layout.controls.right <= layout.viewport.width + 0.5, `${size.name}: dock off right edge`);
+    assert.ok(layout.controls.bottom <= layout.viewport.height + 0.5, `${size.name}: dock off bottom`);
+    assert.ok(
+      layout.stage.y >= layout.hud.bottom - 0.5,
+      `${size.name}: stage starts under the header (${layout.stage.y} < ${layout.hud.bottom})`
+    );
+    assert.ok(
+      layout.stage.bottom <= layout.controls.y + 0.5,
+      `${size.name}: stage ends under the dock (${layout.stage.bottom} > ${layout.controls.y})`
+    );
+    assert.ok(layout.stage.height > 150, `${size.name}: stage too short (${layout.stage.height})`);
+    if (['landscape', 'wide-landscape', 'small-landscape'].includes(size.name)) {
+      assert.ok(
+        layout.controls.height <= 70,
+        `${size.name}: touch landscape dock should be one row (${layout.controls.height})`
+      );
+    }
+    assert.ok(
+      Math.abs(layout.stage.width - layout.render.width) <= 1,
+      `${size.name}: canvas backing width ${layout.render.width} != ${layout.stage.width}`
+    );
+    assert.ok(
+      Math.abs(layout.stage.height - layout.render.height) <= 1,
+      `${size.name}: canvas backing height ${layout.render.height} != ${layout.stage.height}`
+    );
+    assert.ok(
+      layout.render.visibleW >= layout.render.boundsW,
+      `${size.name}: fit should show the full track width`
+    );
+    assert.ok(
+      layout.render.visibleH >= layout.render.boundsH,
+      `${size.name}: fit should show the full track height`
+    );
+
+    for (const control of layout.primary) {
+      assert.notEqual(control.display, 'none', `${size.name}: ${control.id} hidden`);
+      assert.ok(control.width >= 44, `${size.name}: ${control.id} width ${control.width}`);
+      assert.ok(control.height >= 44, `${size.name}: ${control.id} height ${control.height}`);
+      assert.ok(control.x >= layout.controls.x - 0.5, `${size.name}: ${control.id} left`);
+      assert.ok(control.right <= layout.controls.right + 0.5, `${size.name}: ${control.id} right`);
+      assert.ok(control.y >= layout.controls.y - 0.5, `${size.name}: ${control.id} top`);
+      assert.ok(control.bottom <= layout.controls.bottom + 0.5, `${size.name}: ${control.id} bottom`);
+    }
+    assert.equal(layout.primary[0].fontSize, 16, `${size.name}: track select should be 16px`);
+
+    if (size.name === 'portrait' || size.name === 'landscape') {
+      await page.screenshot({ path: path.join(ARTIFACTS, `e2e-mobile-${size.name}.png`) });
+    }
+    assert.deepEqual(errors, [], size.name);
+    await context.close();
+  }
+});
+
+test('compact map, network, and run sheets work by touch and stay exclusive', async () => {
+  const { context, page, errors } = await openMobilePage();
+  await page.evaluate(() => {
+    const h = Racer.harness;
+    h.resetEvolution(4321);
+    h.startGeneration();
+    h.tick(240);
+    Racer.refreshView();
+  });
+
+  const snap = () =>
+    page.evaluate(() => {
+      const box = (id) => {
+        const node = document.getElementById(id);
+        const rect = node.getBoundingClientRect();
+        const style = getComputedStyle(node);
+        return {
+          x: rect.x,
+          y: rect.y,
+          width: rect.width,
+          height: rect.height,
+          right: rect.right,
+          bottom: rect.bottom,
+          display: style.display
+        };
+      };
+      const visibleTargets = (selector) =>
+        Array.from(document.querySelectorAll(selector))
+          .filter((node) => node.offsetParent !== null)
+          .map((node) => {
+            const rect = node.getBoundingClientRect();
+            return { id: node.id, width: rect.width, height: rect.height };
+          });
+      const expanded = {};
+      for (const id of ['btnMap', 'btnBrain', 'btnMore']) {
+        expanded[id] = document.getElementById(id).getAttribute('aria-expanded');
+      }
+      const time = document.getElementById('selTime');
+      const lap = document.getElementById('lapLimit');
+      return {
+        bodyClass: document.body.className,
+        activeId: document.activeElement && document.activeElement.id,
+        expanded,
+        hud: box('hud'),
+        stage: box('stage'),
+        controls: box('controls'),
+        map: box('mapPanel'),
+        brain: box('brainPanel'),
+        run: box('runSheet'),
+        backdrop: box('sheetBackdrop'),
+        lapWrapDisplay: getComputedStyle(document.getElementById('lapWrap')).display,
+        timeFontSize: parseFloat(getComputedStyle(time).fontSize),
+        lapFontSize: parseFloat(getComputedStyle(lap).fontSize),
+        timeLabel: document.querySelector('#runSheet .field-label').textContent,
+        mapStats: Object.assign({}, Racer.minimap.stats),
+        brainStats: Object.assign({}, Racer.brainView.stats),
+        viewport: { width: window.innerWidth, height: window.innerHeight },
+        runTargets: visibleTargets('#runSheet button, #runSheet select, #runSheet input'),
+        brainTargets: visibleTargets('#brainPanel button'),
+        mapTargets: visibleTargets('#mapPanel button')
+      };
+    });
+
+  let state = await snap();
+  assert.equal(state.bodyClass.includes('sheet-open'), false);
+
+  await page.tap('#btnMap');
+  await page.waitForTimeout(80);
+  state = await snap();
+  assert.match(state.bodyClass, /\bmap-open\b/);
+  assert.match(state.bodyClass, /\bsheet-open\b/);
+  assert.equal(state.map.display, 'block');
+  assert.equal(state.brain.display, 'none');
+  assert.equal(state.run.display, 'none');
+  assert.ok(state.map.bottom <= state.controls.y - 4, 'map should sit above the dock');
+  assert.ok(state.map.y >= state.hud.bottom, 'map should sit below the header');
+  assert.ok(state.map.x >= 0 && state.map.right <= state.viewport.width);
+  assert.notEqual(state.backdrop.display, 'none');
+  assert.ok(state.backdrop.bottom <= state.controls.y + 1, 'backdrop should stop at the dock');
+  assert.equal(state.expanded.btnMap, 'true');
+  assert.equal(state.expanded.btnBrain, 'false');
+  assert.equal(state.expanded.btnMore, 'false');
+  assert.ok(state.mapStats.width > 0 && state.mapStats.cars > 0, 'minimap should draw cars');
+  assert.ok(state.mapTargets.every((target) => target.height >= 44 && target.width >= 44));
+  await page.screenshot({ path: path.join(ARTIFACTS, 'e2e-mobile-map.png') });
+
+  await page.tap('#btnBrain');
+  await page.waitForTimeout(100);
+  state = await snap();
+  assert.match(state.bodyClass, /\bbrain-open\b/);
+  assert.match(state.bodyClass, /\bsheet-open\b/);
+  assert.doesNotMatch(state.bodyClass, /\bmap-open\b/);
+  assert.equal(state.map.display, 'none');
+  assert.equal(state.brain.display, 'flex');
+  assert.equal(state.run.display, 'none');
+  assert.ok(state.brain.bottom <= state.controls.y - 4, 'network should sit above the dock');
+  assert.ok(state.brain.y >= state.hud.bottom, 'network should sit below the header');
+  assert.ok(state.brain.x >= 0 && state.brain.right <= state.viewport.width);
+  assert.equal(state.expanded.btnMap, 'false');
+  assert.equal(state.expanded.btnBrain, 'true');
+  assert.equal(state.expanded.btnMore, 'false');
+  assert.equal(state.brainStats.nodes, 43);
+  assert.equal(state.brainStats.edges, 420);
+  assert.ok(state.brainTargets.length >= 2, 'network header controls should be visible');
+  assert.ok(state.brainTargets.every((target) => target.height >= 44 && target.width >= 44));
+  await page.screenshot({ path: path.join(ARTIFACTS, 'e2e-mobile-brain.png') });
+
+  await page.tap('#btnBrainClose');
+  await page.waitForTimeout(60);
+  state = await snap();
+  assert.equal(state.bodyClass.includes('sheet-open'), false);
+  assert.equal(state.brain.display, 'none');
+  assert.equal(state.activeId, 'btnBrain');
+
+  await page.tap('#btnMore');
+  await page.waitForTimeout(80);
+  state = await snap();
+  assert.match(state.bodyClass, /\bmore-open\b/);
+  assert.match(state.bodyClass, /\bsheet-open\b/);
+  assert.equal(state.map.display, 'none');
+  assert.equal(state.brain.display, 'none');
+  assert.equal(state.run.display, 'block');
+  assert.ok(state.run.bottom <= state.controls.y - 4, 'run sheet should sit above the dock');
+  assert.ok(state.run.y >= state.hud.bottom, 'run sheet should sit below the header');
+  assert.ok(state.run.x >= 0 && state.run.right <= state.viewport.width);
+  assert.equal(state.expanded.btnMore, 'true');
+  assert.equal(state.expanded.btnBrain, 'false');
+  assert.equal(state.timeLabel, 'Time limit');
+  assert.equal(state.timeFontSize, 16);
+  assert.equal(state.lapWrapDisplay, 'none');
+  for (const id of ['btnRunClose', 'selTime', 'btnRestart', 'btnSave', 'btnRestore']) {
+    const target = state.runTargets.find((item) => item.id === id);
+    assert.ok(target, `${id} should be visible in the run sheet`);
+    assert.ok(target.width >= 44 && target.height >= 44, `${id} target too small`);
+  }
+
+  await page.selectOption('#selTime', 'unlimited');
+  await page.waitForTimeout(80);
+  state = await snap();
+  assert.equal(state.lapWrapDisplay, 'flex');
+  assert.equal(state.lapFontSize, 16);
+  const lapTarget = state.runTargets.find((item) => item.id === 'lapLimit');
+  assert.ok(lapTarget, 'lap input should be visible when unlimited');
+  assert.ok(lapTarget.height >= 44 && lapTarget.width >= 44);
+  assert.ok(state.run.y >= state.hud.bottom);
+  await page.screenshot({ path: path.join(ARTIFACTS, 'e2e-mobile-more.png') });
+
+  await page.tap('#btnMap');
+  await page.waitForTimeout(80);
+  state = await snap();
+  assert.match(state.bodyClass, /\bmap-open\b/);
+  assert.doesNotMatch(state.bodyClass, /\bmore-open\b/);
+  assert.equal(state.run.display, 'none');
+  assert.equal(state.map.display, 'block');
+
+  await page.tap('#btnMapClose');
+  await page.waitForTimeout(60);
+  state = await snap();
+  assert.equal(state.bodyClass.includes('sheet-open'), false);
+  assert.equal(state.map.display, 'none');
+  assert.equal(state.backdrop.display, 'none');
+  assert.equal(state.activeId, 'btnMap');
+  assert.equal(state.hud.y, 0);
+
+  await page.tap('#btnMore');
+  await page.waitForTimeout(60);
+  const backdropPoint = await page.evaluate(() => {
+    const stage = document.getElementById('stage').getBoundingClientRect();
+    return { x: window.innerWidth / 2, y: stage.top + Math.min(120, stage.height / 2) };
+  });
+  await page.touchscreen.tap(backdropPoint.x, backdropPoint.y);
+  await page.waitForTimeout(60);
+  state = await snap();
+  assert.equal(state.bodyClass.includes('sheet-open'), false);
+  assert.equal(state.run.display, 'none');
+
+  await page.tap('#btnMore');
+  await page.waitForTimeout(60);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(60);
+  state = await snap();
+  assert.equal(state.bodyClass.includes('sheet-open'), false);
+  assert.equal(state.run.display, 'none');
+  assert.equal(state.activeId, 'btnMore');
+
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('switching between compact and desktop layouts resets panels and reflows the canvas', async () => {
+  const { page, errors } = await openPage('?mode=headless&ui=1&brain=0');
+  await page.waitForTimeout(150);
+
+  const measure = () =>
+    page.evaluate(() => {
+      const box = (id) => {
+        const node = document.getElementById(id);
+        const rect = node.getBoundingClientRect();
+        const style = getComputedStyle(node);
+        return {
+          x: rect.x,
+          y: rect.y,
+          width: rect.width,
+          height: rect.height,
+          right: rect.right,
+          bottom: rect.bottom,
+          display: style.display
+        };
+      };
+      return {
+        compact: matchMedia('(max-width: 860px), (pointer: coarse) and (max-width: 1366px)').matches,
+        bodyClass: document.body.className,
+        hud: box('hud'),
+        stage: box('stage'),
+        controls: box('controls'),
+        map: box('mapPanel'),
+        brain: box('brainPanel'),
+        run: box('runSheet'),
+        more: box('btnMore'),
+        mapButton: box('btnMap'),
+        time: box('selTime'),
+        dockHeight: getComputedStyle(document.documentElement).getPropertyValue('--mobile-dock-height'),
+        render: {
+          width: Racer.renderer.stats.width,
+          height: Racer.renderer.stats.height
+        },
+        viewport: { width: window.innerWidth, height: window.innerHeight }
+      };
+    });
+
+  const desktop = await measure();
+  assert.equal(desktop.compact, false);
+  assert.match(desktop.bodyClass, /\bmap-open\b/);
+  assert.equal(desktop.map.display, 'block');
+  assert.equal(desktop.more.display, 'none');
+  assert.equal(desktop.mapButton.display, 'none');
+  assert.notEqual(desktop.time.display, 'none');
+  assert.ok(desktop.controls.height <= 60, `desktop controls wrapped: ${desktop.controls.height}`);
+  assert.equal(desktop.render.width, 1280);
+  assert.equal(desktop.render.height, 800);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForFunction(
+    () => !document.body.classList.contains('map-open') && window.innerWidth === 390
+  );
+  await page.waitForTimeout(100);
+  let state = await measure();
+  assert.equal(state.compact, true);
+  assert.doesNotMatch(state.bodyClass, /\bmap-open\b/);
+  assert.doesNotMatch(state.bodyClass, /\bsheet-open\b/);
+  assert.equal(state.map.display, 'none');
+  assert.equal(state.brain.display, 'none');
+  assert.notEqual(state.more.display, 'none');
+  assert.notEqual(state.mapButton.display, 'none');
+  assert.ok(state.stage.y >= state.hud.bottom - 0.5);
+  assert.ok(state.stage.bottom <= state.controls.y + 0.5);
+  assert.ok(Math.abs(state.render.width - state.stage.width) <= 1);
+  assert.ok(Math.abs(state.render.height - state.stage.height) <= 1);
+  assert.equal(state.dockHeight.trim(), `${Math.ceil(state.controls.height)}px`);
+
+  await page.click('#btnMore');
+  await page.waitForTimeout(60);
+  assert.match(await page.evaluate(() => document.body.className), /\bmore-open\b/);
+
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.waitForFunction(
+    () => window.innerWidth === 844 && Racer.renderer.stats.width === 844 && Racer.renderer.stats.height < 400
+  );
+  await page.waitForTimeout(100);
+  state = await measure();
+  assert.equal(state.compact, true);
+  assert.match(state.bodyClass, /\bmore-open\b/, 'rotation within compact should keep the sheet open');
+  assert.equal(state.run.display, 'block');
+  assert.ok(state.controls.height <= 115, `compact dock too tall: ${state.controls.height}`);
+  assert.ok(state.run.bottom <= state.controls.y - 4);
+  assert.ok(state.run.y >= 0 && state.run.x >= 0 && state.run.right <= state.viewport.width);
+  assert.ok(Math.abs(state.render.height - state.stage.height) <= 1);
+
+  await page.click('#btnRunClose');
+  await page.waitForTimeout(60);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.waitForFunction(
+    () => document.body.classList.contains('map-open') && !document.body.classList.contains('sheet-open')
+  );
+  await page.waitForTimeout(100);
+  state = await measure();
+  assert.equal(state.compact, false);
+  assert.match(state.bodyClass, /\bmap-open\b/);
+  assert.equal(state.map.display, 'block');
+  assert.equal(state.run.display, 'contents');
+  assert.notEqual(state.time.display, 'none');
+  assert.ok(state.controls.height <= 60);
+  assert.equal(state.render.width, 1280);
+  assert.equal(state.render.height, 800);
+
+  await page.click('#btnBrain');
+  await page.waitForTimeout(60);
+  state = await measure();
+  assert.equal(state.brain.display, 'block');
+  assert.equal(state.map.display, 'block');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForFunction(
+    () =>
+      window.innerWidth === 390 &&
+      !document.body.classList.contains('brain-open') &&
+      !document.body.classList.contains('map-open') &&
+      !document.body.classList.contains('sheet-open')
+  );
+  await page.waitForTimeout(100);
+  state = await measure();
+  assert.equal(state.compact, true);
+  assert.equal(state.brain.display, 'none');
+  assert.equal(state.map.display, 'none');
+  assert.ok(state.stage.y >= state.hud.bottom - 0.5);
+  assert.ok(state.stage.bottom <= state.controls.y + 0.5);
+
   assert.deepEqual(errors, []);
   await page.close();
 });
