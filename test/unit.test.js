@@ -130,6 +130,12 @@ test('follow center clamping stays inside the rotated track bounds', () => {
   assert.equal(clamped.x, 200);
   assert.equal(clamped.y, 450);
 
+  const padded = geometry.centerLimits(bounds, 1, 400 - 24, 300 - 24, 0);
+  assert.equal(padded.x.min, 188);
+  assert.equal(padded.x.max, 812);
+  assert.equal(padded.y.min, 138);
+  assert.equal(padded.y.max, 462);
+
   const rotated = geometry.centerLimits(bounds, 1, 400, 300, Math.PI / 2);
   assert.equal(rotated.x.min, 150);
   assert.equal(rotated.x.max, 850);

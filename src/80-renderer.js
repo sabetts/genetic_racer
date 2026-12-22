@@ -197,14 +197,14 @@
       return { mode: 'fit', centerX, centerY, scale };
     }
 
-    function followCenter(x, y, scale, bounds, rotation) {
+    function followCenter(x, y, scale, bounds, rotation, padding) {
       const center = viewGeometry.clampCenter(
         x,
         y,
         bounds,
         scale,
-        cssWidth,
-        cssHeight,
+        Math.max(1, cssWidth - padding * 2),
+        Math.max(1, cssHeight - padding * 2),
         rotation
       );
       return {
@@ -215,7 +215,7 @@
       };
     }
 
-    function followTarget(track, state, layoutChanged, bounds, rotation) {
+    function followTarget(track, state, layoutChanged, bounds, rotation, padding) {
       const leaderIndex =
         state.leaderIndex != null && state.leaderIndex >= 0
           ? state.leaderIndex
@@ -223,7 +223,13 @@
       const car = state.cars && leaderIndex >= 0 ? state.cars[leaderIndex] : null;
       const span = track.cameraSpan || 700;
       const baseScale = Math.min(cssWidth, cssHeight) / span;
-      const coverScale = viewGeometry.coverScale(bounds, cssWidth, cssHeight, rotation) * 1.005;
+      const coverScale =
+        viewGeometry.coverScale(
+          bounds,
+          Math.max(1, cssWidth - padding * 2),
+          Math.max(1, cssHeight - padding * 2),
+          rotation
+        ) * 1.005;
       const scale = Math.max(baseScale, coverScale);
       const fraction =
         config.render.cameraFollowLookAheadFraction != null
@@ -246,7 +252,8 @@
           track.startY + Math.sin(track.startHeading) * look,
           scale,
           bounds,
-          rotation
+          rotation,
+          padding
         );
       }
 
@@ -259,7 +266,8 @@
         car.y + Math.sin(car.heading) * look,
         scale,
         bounds,
-        rotation
+        rotation,
+        padding
       );
     }
 
@@ -324,7 +332,7 @@
       const target =
         mode === 'fit'
           ? fitTarget(track, bounds, rotation, padding)
-          : followTarget(track, state, layoutChanged, bounds, rotation);
+          : followTarget(track, state, layoutChanged, bounds, rotation, padding);
 
       if (state.runToken != null && state.runToken !== camera.runToken) {
         camera.runToken = state.runToken;
@@ -375,8 +383,8 @@
           camera.centerY,
           bounds,
           camera.scale,
-          camera.viewW,
-          camera.viewH,
+          Math.max(1, camera.viewW - padding * 2),
+          Math.max(1, camera.viewH - padding * 2),
           camera.rotation
         );
         if (Math.abs(clamped.x - camera.centerX) > 1e-9) {

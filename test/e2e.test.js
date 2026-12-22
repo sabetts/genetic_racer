@@ -616,8 +616,8 @@ test('large track follows the leading car with fit/follow camera', { timeout: 12
       limits: Racer.viewGeometry.centerLimits(
         bounds,
         camera.scale,
-        camera.viewW,
-        camera.viewH,
+        camera.viewW - camera.padding * 2,
+        camera.viewH - camera.padding * 2,
         camera.rotation
       )
     };
@@ -1414,8 +1414,17 @@ test('mobile fit and follow share the rotated stage framing', async () => {
   assert.ok(portrait.point.x >= 0 && portrait.point.x <= portrait.follow.viewW);
   assert.ok(portrait.point.y >= 0 && portrait.point.y <= portrait.follow.viewH);
   const ff = portrait.follow.framing;
-  assert.ok(ff.minX <= 0.5 && ff.maxX >= portrait.follow.viewW - 0.5, 'follow view should stay within track width');
-  assert.ok(ff.minY <= 0.5 && ff.maxY >= portrait.follow.viewH - 0.5, 'follow view should stay within track height');
+  const portraitPad = portrait.follow.padding;
+  assert.ok(ff.minX <= portraitPad + 0.5, 'follow view should pad the left edge of the track');
+  assert.ok(
+    ff.maxX >= portrait.follow.viewW - portraitPad - 0.5,
+    'follow view should pad the right edge of the track'
+  );
+  assert.ok(ff.minY <= portraitPad + 0.5, 'follow view should pad the top edge of the track');
+  assert.ok(
+    ff.maxY >= portrait.follow.viewH - portraitPad - 0.5,
+    'follow view should pad the bottom edge of the track'
+  );
   const f = portrait.fit.framing;
   assert.ok(Math.abs((f.minX + f.maxX) / 2 - portrait.fit.viewW / 2) <= 1);
   assert.ok(Math.abs((f.minY + f.maxY) / 2 - portrait.fit.viewH / 2) <= 1);
@@ -1453,6 +1462,7 @@ test('mobile fit and follow share the rotated stage framing', async () => {
       followFraming: follow.framing,
       followViewW: follow.camera.viewW,
       followViewH: follow.camera.viewH,
+      followPadding: follow.camera.padding,
       followPoint: point
     };
   });
@@ -1465,12 +1475,14 @@ test('mobile fit and follow share the rotated stage framing', async () => {
   assert.ok(Math.abs(landscape.viewH - landscape.framing.maxY - landscape.padding) <= 1);
   assert.ok(landscape.followPoint.x >= 0 && landscape.followPoint.x <= landscape.followViewW);
   assert.ok(landscape.followPoint.y >= 0 && landscape.followPoint.y <= landscape.followViewH);
+  const lf = landscape.followFraming;
+  const landscapePad = landscape.followPadding;
   assert.ok(
-    landscape.followFraming.minX <= 0.5 &&
-      landscape.followFraming.maxX >= landscape.followViewW - 0.5 &&
-      landscape.followFraming.minY <= 0.5 &&
-      landscape.followFraming.maxY >= landscape.followViewH - 0.5,
-    'landscape follow view should stay within the track bounds'
+    lf.minX <= landscapePad + 0.5 &&
+      lf.maxX >= landscape.followViewW - landscapePad - 0.5 &&
+      lf.minY <= landscapePad + 0.5 &&
+      lf.maxY >= landscape.followViewH - landscapePad - 0.5,
+    'landscape follow view should keep padding around the track bounds'
   );
 
   assert.deepEqual(errors, []);
