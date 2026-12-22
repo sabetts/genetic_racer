@@ -520,3 +520,236 @@ test('unlimited episode finishes cars at the lap limit', () => {
   episode.tick(1);
   assert.equal(episode.done, true);
 });
+test('network input toggles filter inputs in stable order', () => {
+  const { Racer, config, track } = setup();
+  assert.equal(Racer.nn.inputSize(config), 12);
+  assert.deepEqual(
+    Array.from(Racer.nn.inputSpecs(config), (spec) => spec.key),
+    ['ray:0', 'ray:1', 'ray:2', 'ray:3', 'ray:4', 'ray:5', 'ray:6', 'speed', 'sin', 'cos', 'lateral', 'steer']
+  );
+
+  config.nn.inputs.rays[0] = false;
+  config.nn.inputs.speed = false;
+  config.nn.inputs.heading = false;
+  assert.equal(Racer.nn.inputSize(config), 8);
+  assert.deepEqual(Array.from(Racer.nn.layerSizes(config)), [8, 16, 12, 3]);
+  assert.deepEqual(
+    Array.from(Racer.nn.inputSpecs(config), (spec) => spec.label),
+    ['-40°', '-15°', '0°', '+15°', '+40°', '+70°', 'lateral', 'steer']
+  );
+  assert.deepEqual(
+    Array.from(Racer.nn.inputSpecs(config), (spec) => spec.signed),
+    [false, false, false, false, false, false, true, true]
+  );
+
+  const car = Racer.spawnCar(track, config);
+  car.sense();
+  car.speed = 170;
+  car.steer = config.car.maxSteer * 0.5;
+  const out = new Float32Array(Racer.nn.inputSize(config));
+  Racer.nn.buildInputs(car, track, config, out);
+  for (let i = 0; i < 6; i++) {
+    const sensorIndex = i + 1;
+    assert.ok(Math.abs(out[i] - Math.min(1, car.sensors[sensorIndex] / config.sensors.range)) < 1e-6);
+  }
+  assert.ok(Math.abs(out[6] - car.lateral / track.halfWidths[car.lastIndex]) < 1e-6);
+  assert.ok(Math.abs(out[7] - 0.5) < 1e-6);
+});
+
+test('hidden activation choices and shape changes change network behavior', () => {
+  const { Racer, config, track } = setup();
+  const sizes = [Racer.nn.inputSize(config), 5, 3];
+  const genome = Racer.nn.randomGenome(sizes, Racer.math.mulberry32(77));
+  const net = Racer.nn.buildNet(sizes, genome);
+  const input = new Float32Array(sizes[0]);
+  for (let i = 0; i < input.length; i++) input[i] = (i + 1) / input.length - 0.5;
+
+  Racer.nn.forward(net, input, config);
+  const tanhOut = Array.from(net.acts[2]);
+  config.nn.hiddenActivation = 'relu';
+  Racer.nn.forward(net, input, config);
+  const reluOut = Array.from(net.acts[2]);
+  for (const value of net.acts[1]) assert.ok(value >= 0, `relu hidden ${value}`);
+  assert.notDeepEqual(reluOut, tanhOut);
+
+  const harness = Racer.createHarness({
+    config,
+    track,
+    renderer: { draw() { return {}; } },
+    render: false
+  });
+  harness.applyTuning({
+    ga: { population: 10 },
+    nn: { hidden: [4, 3, 2], hiddenActivation: 'sigmoid' },
+    sensors: { range: 240 }
+  });
+  assert.deepEqual(Array.from(config.nn.hidden), [4, 3, 2]);
+  assert.equal(config.nn.hiddenActivation, 'sigmoid');
+  assert.equal(Racer.nn.layerSizes(config).length, 5);
+  assert.equal(harness.getPopulation().length, 10);
+  assert.equal(
+    harness.getPopulation()[0].length,
+    Racer.nn.genomeLength(Racer.nn.layerSizes(config))
+  );
+  const before = harness.evolver;
+  const result = harness.applyTuning({ ga: { mutationRate: 0.2 }, car: { maxSpeed: 260 } });
+  assert.equal(result.restarted, false);
+  assert.equal(harness.evolver, before);
+  assert.equal(config.ga.mutationRate, 0.2);
+  assert.equal(config.car.maxSpeed, 260);
+
+  const restarted = harness.applyTuning({ nn: { hidden: [6, 5] } });
+  assert.equal(restarted.restarted, true);
+  assert.equal(harness.state.gen, 0);
+  assert.notEqual(harness.evolver, before);
+  assert.equal(harness.getPopulation().length, 10);
+  assert.equal(
+    harness.getPopulation()[0].length,
+    Racer.nn.genomeLength(Racer.nn.layerSizes(config))
+  );
+});
+
+test('tuning clamps values and refuses to disable every input', () => {
+  const { Racer, config, track } = setup();
+  config.ga.population = 4;
+  const harness = Racer.createHarness({
+    config,
+    track,
+    renderer: { draw() { return {}; } },
+    render: false
+  });
+  const clamped = harness.applyTuning({
+    ga: {
+      population: 1,
+      elite: 99,
+      tournament: 0,
+      mutationRate: 9,
+      mutationSigma: -2,
+      resetRate: 9
+    },
+    nn: { hidden: [0], hiddenActivation: 'bogus' },
+    sensors: { range: 9999 },
+    sim: { decisionEvery: 0 },
+    car: { maxSpeed: 99999, maxSteer: 100 }
+  });
+  const ranges = Racer.tuning.ranges;
+  assert.equal(config.ga.population, ranges.population[0]);
+  assert.ok(config.ga.elite <= config.ga.population);
+  assert.equal(config.ga.tournament, ranges.tournament[0]);
+  assert.equal(config.ga.mutationRate, ranges.mutationRate[1]);
+  assert.equal(config.ga.mutationSigma, ranges.mutationSigma[0]);
+  assert.equal(config.ga.resetRate, ranges.resetRate[1]);
+  assert.equal(config.nn.hidden.length, ranges.hiddenDepth[0]);
+  assert.equal(config.nn.hidden[0], ranges.hiddenWidth[0]);
+  assert.notEqual(config.nn.hiddenActivation, 'bogus');
+  assert.equal(config.sensors.range, ranges.sensorsRange[1]);
+  assert.equal(config.sim.decisionEvery, ranges.decisionEvery[0]);
+  assert.equal(config.car.maxSpeed, ranges.maxSpeed[1]);
+  assert.ok(Math.abs(config.car.maxSteer - (ranges.maxSteerDeg[1] * Math.PI) / 180) < 1e-9);
+  assert.equal(clamped.restarted, true);
+
+  harness.applyTuning({
+    nn: {
+      inputs: { rays: [false, false, false, false, false, false, false], speed: false, heading: false, lateral: false, steer: true }
+    }
+  });
+  const keysBefore = Racer.nn.inputSpecs(config).map((spec) => spec.key);
+  assert.throws(
+    () => harness.applyTuning({ nn: { inputs: { steer: false } } }),
+    /At least one network input/
+  );
+  assert.deepEqual(Racer.nn.inputSpecs(config).map((spec) => spec.key), keysBefore);
+  assert.equal(config.nn.inputs.steer, true);
+});
+
+test('crossover toggle off keeps offspring as mutated parent clones', () => {
+  const { Racer, config, track } = setup();
+  config.ga.population = 4;
+  config.ga.elite = 0;
+  config.ga.crossover = false;
+  config.ga.mutationRate = 0;
+  config.ga.resetRate = 0;
+  const sizes = Racer.nn.layerSizes(config);
+  const seeds = [];
+  for (let k = 0; k < 4; k++) {
+    const genome = new Float32Array(Racer.nn.genomeLength(sizes));
+    genome.fill(k - 1.5);
+    seeds.push(genome);
+  }
+  const evolver = Racer.createEvolver({
+    config,
+    track,
+    seed: 7,
+    genomes: seeds,
+    timeLimitSeconds: 0.15
+  });
+  evolver.runGeneration();
+  const allowed = seeds.map((genome) => genome[0]);
+  for (const genome of evolver.population) {
+    assert.ok(allowed.includes(genome[0]), `unexpected gene ${genome[0]}`);
+    for (const value of genome) assert.equal(value, genome[0]);
+  }
+});
+
+test('saved populations validate the enabled input layout', () => {
+  const { Racer, config, track } = setup();
+  config.ga.population = 4;
+  const harness = Racer.createHarness({
+    config,
+    track,
+    renderer: { draw() { return {}; } },
+    render: false
+  });
+  harness.resetEvolution(55);
+  const payload = harness.exportPopulation();
+  assert.ok(Array.isArray(payload.inputKeys));
+  assert.equal(payload.inputKeys.length, 12);
+  assert.equal(payload.inputKeys[0], 'ray:0');
+
+  harness.importPopulation(payload);
+  harness.applyTuning({ nn: { inputs: { rays: [false, true, true, true, true, true, true] } } });
+  const sameCountPayload = Object.assign({}, payload, {
+    population: payload.population.map((genome) => genome.slice(0, -1))
+  });
+  assert.throws(() => harness.importPopulation(sameCountPayload), /incompatible/);
+  harness.resetTuning();
+  const noKeys = Object.assign({}, payload);
+  delete noKeys.inputKeys;
+  assert.doesNotThrow(() => harness.importPopulation(noKeys));
+});
+
+test('reset and randomize tuning stay inside ranges and restore defaults', () => {
+  const { Racer, config, track } = setup();
+  config.ga.population = 10;
+  const harness = Racer.createHarness({
+    config,
+    track,
+    renderer: { draw() { return {}; } },
+    render: false
+  });
+  const defaults = harness.getTuning();
+  const random = harness.randomizeTuning(Racer.math.mulberry32(123));
+  assert.equal(random.restarted, true);
+  const tuning = harness.getTuning();
+  const ranges = Racer.tuning.ranges;
+  assert.ok(tuning.ga.population >= ranges.population[0] && tuning.ga.population <= ranges.population[1]);
+  assert.ok(tuning.ga.elite <= tuning.ga.population);
+  assert.ok(tuning.nn.hidden.length >= ranges.hiddenDepth[0] && tuning.nn.hidden.length <= ranges.hiddenDepth[1]);
+  for (const width of tuning.nn.hidden) {
+    assert.ok(width >= ranges.hiddenWidth[0] && width <= ranges.hiddenWidth[1]);
+  }
+  assert.ok(Racer.tuning.hiddenActivations.includes(tuning.nn.hiddenActivation));
+  const rayCount = tuning.nn.inputs.rays.filter(Boolean).length;
+  assert.ok(
+    rayCount + (tuning.nn.inputs.heading ? 2 : 0) + (tuning.nn.inputs.speed ? 1 : 0) +
+      (tuning.nn.inputs.lateral ? 1 : 0) + (tuning.nn.inputs.steer ? 1 : 0) > 0
+  );
+  assert.ok(tuning.sensors.range >= ranges.sensorsRange[0] && tuning.sensors.range <= ranges.sensorsRange[1]);
+  assert.ok(tuning.car.maxSpeed >= ranges.maxSpeed[0] && tuning.car.maxSpeed <= ranges.maxSpeed[1]);
+
+  harness.resetTuning();
+  const reset = harness.getTuning();
+  assert.deepEqual(JSON.parse(JSON.stringify(reset)), JSON.parse(JSON.stringify(defaults)));
+  assert.equal(config.nn.hiddenActivation, defaults.nn.hiddenActivation);
+  assert.deepEqual(Array.from(config.nn.hidden), Array.from(defaults.nn.hidden));
+});

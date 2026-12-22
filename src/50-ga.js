@@ -42,8 +42,9 @@
     }
 
     function tournament(sorted, rng) {
+      const size = Math.max(1, Math.floor(ga.tournament || 1));
       let best = null;
-      for (let k = 0; k < ga.tournament; k++) {
+      for (let k = 0; k < size; k++) {
         const pick = sorted[Math.floor(rng() * sorted.length)];
         if (!best || pick.fitness > best.fitness) best = pick;
       }
@@ -59,27 +60,36 @@
     }
 
     function mutate(genome, rng) {
+      const resetRate = clamp(ga.resetRate || 0, 0, 1);
+      const mutationRate = clamp(ga.mutationRate || 0, 0, 1);
+      const sigma = Math.max(0, ga.mutationSigma || 0);
       for (let i = 0; i < genome.length; i++) {
-        if (rng() < ga.resetRate) {
+        if (rng() < resetRate) {
           genome[i] = gaussian(rng) * 0.5;
-        } else if (rng() < ga.mutationRate) {
-          genome[i] = clamp(genome[i] + gaussian(rng) * ga.mutationSigma, -5, 5);
+        } else if (rng() < mutationRate) {
+          genome[i] = clamp(genome[i] + gaussian(rng) * sigma, -5, 5);
         }
       }
       return genome;
     }
 
     function breed(sorted, rng) {
+      const target = Math.max(1, Math.floor(ga.population || 1));
       const next = [];
-      const eliteCount = Math.min(ga.elite, sorted.length);
+      const eliteCount = Math.min(
+        Math.max(0, Math.floor(ga.elite || 0)),
+        target,
+        sorted.length
+      );
       for (let i = 0; i < eliteCount; i++) {
         next.push(sorted[i].genome.slice());
       }
-      while (next.length < ga.population) {
+      const crossoverRate = clamp(ga.crossoverRate || 0, 0, 1);
+      while (next.length < target) {
         const mother = tournament(sorted, rng);
         const father = tournament(sorted, rng);
         const child =
-          rng() < ga.crossoverRate
+          ga.crossover !== false && rng() < crossoverRate
             ? crossover(mother.genome, father.genome, rng)
             : mother.genome.slice();
         next.push(mutate(child, rng));

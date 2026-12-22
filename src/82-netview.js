@@ -185,6 +185,7 @@
       }
 
       const signedStart = Math.max(0, brain.labels.length - 4);
+      const signedInputs = Array.isArray(brain.inputSigned) ? brain.inputSigned : null;
       const outputActions = [brain.actions.steer, brain.actions.throttle, brain.actions.brake];
 
       for (let layerIndex = 0; layerIndex < sizes.length; layerIndex++) {
@@ -202,7 +203,7 @@
           let norm;
 
           if (layerIndex === 0) {
-            signed = nodeIndex >= signedStart;
+            signed = signedInputs ? !!signedInputs[nodeIndex] : nodeIndex >= signedStart;
             norm = signed ? clamp(rawValue, -1, 1) : clamp(rawValue, 0, 1);
           } else if (isOutput) {
             const action = outputActions[nodeIndex] != null ? outputActions[nodeIndex] : rawValue;

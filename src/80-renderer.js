@@ -607,6 +607,7 @@
       ctx.save();
       ctx.translate(car.x, car.y);
       for (let i = 0; i < car.sensorAngles.length; i++) {
+        if (Racer.nn && Racer.nn.rayEnabled && !Racer.nn.rayEnabled(config, i)) continue;
         const a = car.heading + car.sensorAngles[i];
         const d = car.sensors[i];
         const hit = d < range - 0.5;

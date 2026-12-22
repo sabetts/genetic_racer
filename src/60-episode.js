@@ -7,7 +7,6 @@
     const genomes = options.genomes;
     const generation = options.generation || 0;
     const dt = config.sim.dt;
-    const decisionEvery = Math.max(1, Math.floor(config.sim.decisionEvery || 1));
     let maxSteps;
     if (options.maxSteps != null) {
       maxSteps = options.maxSteps;
@@ -72,6 +71,7 @@
     function tick(count) {
       count = count == null ? 1 : count;
       if (done) return false;
+      const decisionEvery = Math.max(1, Math.floor(config.sim.decisionEvery || 1));
       for (let s = 0; s < count && !done; s++) {
         let active = false;
         const decide = stepCount % decisionEvery === 0;
@@ -82,7 +82,7 @@
           if (decide || !car.actions) {
             car.sense();
             Racer.nn.buildInputs(car, track, config, car.inputs);
-            const raw = Racer.nn.forward(car.net, car.inputs);
+            const raw = Racer.nn.forward(car.net, car.inputs, config);
             car.actions = Racer.nn.actionsFromOutput(raw);
           }
           car.update(car.actions, dt);

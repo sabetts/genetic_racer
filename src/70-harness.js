@@ -8,7 +8,6 @@
     let track = options.track;
     const renderer = options.renderer;
     const dt = config.sim.dt;
-    const decisionEvery = Math.max(1, Math.floor(config.sim.decisionEvery || 1));
 
     const state = {
       track,
@@ -40,6 +39,7 @@
     let autoNext = true;
     let lastBrain = null;
     let lastBrainKey = '';
+    let lastSeed = config.seed;
 
     function autopilot(car) {
       const lookAhead = 60 + car.speed * 0.45;
@@ -96,10 +96,11 @@
     }
 
     function resetEvolution(seed, genomes) {
+      lastSeed = seed != null ? seed : config.seed;
       evolver = Racer.createEvolver({
         config,
         track,
-        seed: seed != null ? seed : config.seed,
+        seed: lastSeed,
         genomes: genomes || undefined,
         timeLimitSeconds: state.timeLimitSeconds,
         lapLimit: state.lapLimit
@@ -299,6 +300,321 @@
       if (evolver && evolver.setLapLimit) evolver.setLapLimit(state.lapLimit);
     }
 
+    function tuningRanges() {
+      return Racer.tuning.ranges;
+    }
+
+    function clampTuningNumber(value, range, fallback) {
+      const num = Number(value);
+      if (!Number.isFinite(num)) return fallback;
+      return clamp(num, range[0], range[1]);
+    }
+
+    function clampTuningInt(value, range, fallback) {
+      return Math.round(clampTuningNumber(value, range, fallback));
+    }
+
+    function tuningSnapshot() {
+      const nn = config.nn;
+      return {
+        ga: {
+          population: config.ga.population,
+          elite: config.ga.elite,
+          tournament: config.ga.tournament,
+          crossover: config.ga.crossover !== false,
+          crossoverRate: config.ga.crossoverRate,
+          mutationRate: config.ga.mutationRate,
+          mutationSigma: config.ga.mutationSigma,
+          resetRate: config.ga.resetRate
+        },
+        nn: {
+          hidden: Array.from(nn.hidden || []),
+          hiddenActivation: nn.hiddenActivation || 'tanh',
+          inputs: {
+            rays: Array.from(config.sensors.anglesDeg, (_, i) => Racer.nn.rayEnabled(config, i)),
+            speed: Racer.nn.featureEnabled(config, 'speed'),
+            heading: Racer.nn.featureEnabled(config, 'heading'),
+            lateral: Racer.nn.featureEnabled(config, 'lateral'),
+            steer: Racer.nn.featureEnabled(config, 'steer')
+          }
+        },
+        sensors: {
+          range: config.sensors.range
+        },
+        sim: {
+          decisionEvery: config.sim.decisionEvery
+        },
+        car: {
+          maxSpeed: config.car.maxSpeed,
+          accel: config.car.accel,
+          brakeDecel: config.car.brakeDecel,
+          maxSteer: config.car.maxSteer
+        }
+      };
+    }
+
+    const initialTuning = tuningSnapshot();
+
+    function cloneTuning(value) {
+      return {
+        ga: Object.assign({}, value.ga),
+        nn: {
+          hidden: value.nn.hidden.slice(),
+          hiddenActivation: value.nn.hiddenActivation,
+          inputs: {
+            rays: value.nn.inputs.rays.slice(),
+            speed: value.nn.inputs.speed,
+            heading: value.nn.inputs.heading,
+            lateral: value.nn.inputs.lateral,
+            steer: value.nn.inputs.steer
+          }
+        },
+        sensors: Object.assign({}, value.sensors),
+        sim: Object.assign({}, value.sim),
+        car: Object.assign({}, value.car)
+      };
+    }
+
+    function mergeTuning(current, patch) {
+      patch = patch || {};
+      const next = cloneTuning(current);
+      if (patch.ga) Object.assign(next.ga, patch.ga);
+      if (patch.nn) {
+        if (patch.nn.hidden != null) next.nn.hidden = patch.nn.hidden.slice();
+        if (patch.nn.hiddenActivation != null) {
+          next.nn.hiddenActivation = patch.nn.hiddenActivation;
+        }
+        if (patch.nn.inputs) {
+          const inputs = patch.nn.inputs;
+          if (inputs.rays != null) next.nn.inputs.rays = inputs.rays.slice();
+          for (const key of ['speed', 'heading', 'lateral', 'steer']) {
+            if (inputs[key] != null) next.nn.inputs[key] = !!inputs[key];
+          }
+        }
+      }
+      if (patch.sensors) Object.assign(next.sensors, patch.sensors);
+      if (patch.sim) Object.assign(next.sim, patch.sim);
+      if (patch.car) Object.assign(next.car, patch.car);
+      return next;
+    }
+
+    function normalizeTuning(candidate) {
+      const ranges = tuningRanges();
+      const angles = config.sensors.anglesDeg;
+      const next = candidate;
+      next.ga.population = clampTuningInt(
+        next.ga.population,
+        ranges.population,
+        config.ga.population
+      );
+      next.ga.elite = clampTuningInt(
+        next.ga.elite,
+        [ranges.elite[0], Math.min(ranges.elite[1], next.ga.population)],
+        config.ga.elite
+      );
+      next.ga.tournament = clampTuningInt(
+        next.ga.tournament,
+        ranges.tournament,
+        config.ga.tournament
+      );
+      next.ga.crossover = next.ga.crossover !== false;
+      next.ga.crossoverRate = clampTuningNumber(
+        next.ga.crossoverRate,
+        ranges.crossoverRate,
+        config.ga.crossoverRate
+      );
+      next.ga.mutationRate = clampTuningNumber(
+        next.ga.mutationRate,
+        ranges.mutationRate,
+        config.ga.mutationRate
+      );
+      next.ga.mutationSigma = clampTuningNumber(
+        next.ga.mutationSigma,
+        ranges.mutationSigma,
+        config.ga.mutationSigma
+      );
+      next.ga.resetRate = clampTuningNumber(
+        next.ga.resetRate,
+        ranges.resetRate,
+        config.ga.resetRate
+      );
+
+      const hidden = Array.isArray(next.nn.hidden) ? next.nn.hidden : config.nn.hidden;
+      const depth = clampTuningInt(hidden.length, ranges.hiddenDepth, 1);
+      next.nn.hidden = [];
+      for (let i = 0; i < depth; i++) {
+        next.nn.hidden.push(
+          clampTuningInt(
+            hidden[i] != null ? hidden[i] : hidden[hidden.length - 1],
+            ranges.hiddenWidth,
+            12
+          )
+        );
+      }
+      if (!Racer.tuning.hiddenActivations.includes(next.nn.hiddenActivation)) {
+        next.nn.hiddenActivation = config.nn.hiddenActivation || 'tanh';
+      }
+
+      const rays = Array.isArray(next.nn.inputs.rays) ? next.nn.inputs.rays : [];
+      next.nn.inputs.rays = Array.from(angles, (_, i) => rays[i] !== false);
+      for (const key of ['speed', 'heading', 'lateral', 'steer']) {
+        next.nn.inputs[key] = next.nn.inputs[key] !== false;
+      }
+      let enabledScalars = next.nn.inputs.rays.filter(Boolean).length;
+      if (next.nn.inputs.heading) enabledScalars += 2;
+      if (next.nn.inputs.speed) enabledScalars += 1;
+      if (next.nn.inputs.lateral) enabledScalars += 1;
+      if (next.nn.inputs.steer) enabledScalars += 1;
+      if (enabledScalars === 0) {
+        throw new Error('At least one network input must stay enabled');
+      }
+
+      next.sensors.range = clampTuningNumber(
+        next.sensors.range,
+        ranges.sensorsRange,
+        config.sensors.range
+      );
+      next.sim.decisionEvery = clampTuningInt(
+        next.sim.decisionEvery,
+        ranges.decisionEvery,
+        config.sim.decisionEvery
+      );
+      next.car.maxSpeed = clampTuningNumber(
+        next.car.maxSpeed,
+        ranges.maxSpeed,
+        config.car.maxSpeed
+      );
+      next.car.accel = clampTuningNumber(
+        next.car.accel,
+        ranges.accel,
+        config.car.accel
+      );
+      next.car.brakeDecel = clampTuningNumber(
+        next.car.brakeDecel,
+        ranges.brakeDecel,
+        config.car.brakeDecel
+      );
+      const steerRange = [
+        (ranges.maxSteerDeg[0] * Math.PI) / 180,
+        (ranges.maxSteerDeg[1] * Math.PI) / 180
+      ];
+      next.car.maxSteer = clampTuningNumber(
+        next.car.maxSteer,
+        steerRange,
+        config.car.maxSteer
+      );
+      return next;
+    }
+
+    function commitTuning(next) {
+      Object.assign(config.ga, next.ga);
+      config.nn.hidden = next.nn.hidden.slice();
+      config.nn.hiddenActivation = next.nn.hiddenActivation;
+      config.nn.inputs = {
+        rays: next.nn.inputs.rays.slice(),
+        speed: next.nn.inputs.speed,
+        heading: next.nn.inputs.heading,
+        lateral: next.nn.inputs.lateral,
+        steer: next.nn.inputs.steer
+      };
+      config.sensors.range = next.sensors.range;
+      config.sim.decisionEvery = next.sim.decisionEvery;
+      Object.assign(config.car, next.car);
+    }
+
+    function brainShapeKey() {
+      return (
+        Racer.nn
+          .inputSpecs(config)
+          .map((spec) => spec.key)
+          .join('|') +
+        '#' +
+        config.nn.hidden.join(',')
+      );
+    }
+
+    function applyTuning(patch) {
+      const next = normalizeTuning(mergeTuning(tuningSnapshot(), patch));
+      const beforeShape = brainShapeKey();
+      const beforeActivation = config.nn.hiddenActivation;
+      commitTuning(next);
+      const shapeChanged = brainShapeKey() !== beforeShape;
+      if (shapeChanged || config.nn.hiddenActivation !== beforeActivation) {
+        lastBrain = null;
+        lastBrainKey = '';
+      }
+      if (shapeChanged) {
+        resetEvolution(lastSeed);
+      } else {
+        render();
+      }
+      return {
+        shapeChanged,
+        restarted: shapeChanged,
+        tuning: tuningSnapshot()
+      };
+    }
+
+    function resetTuning() {
+      return applyTuning(cloneTuning(initialTuning));
+    }
+
+    function randomizeTuning(rng) {
+      const rand = typeof rng === 'function' ? rng : Math.random;
+      const between = (min, max) => min + (max - min) * rand();
+      const round = (min, max) => Math.round(between(min, max));
+      const ranges = tuningRanges();
+      const angles = config.sensors.anglesDeg;
+      const depth = round(ranges.hiddenDepth[0], Math.min(3, ranges.hiddenDepth[1]));
+      const hidden = [];
+      for (let i = 0; i < depth; i++) hidden.push(round(4, Math.min(20, ranges.hiddenWidth[1])));
+      const rays = angles.map(() => rand() > 0.25);
+      const inputs = {
+        rays,
+        speed: rand() > 0.2,
+        heading: rand() > 0.2,
+        lateral: rand() > 0.2,
+        steer: rand() > 0.2
+      };
+      if (
+        !rays.some(Boolean) &&
+        !inputs.speed &&
+        !inputs.heading &&
+        !inputs.lateral &&
+        !inputs.steer
+      ) {
+        inputs.rays[Math.floor(angles.length / 2)] = true;
+      }
+      return applyTuning({
+        ga: {
+          population: round(20, 160),
+          elite: round(0, 6),
+          tournament: round(1, 8),
+          crossover: rand() > 0.2,
+          crossoverRate: between(0.4, 1),
+          mutationRate: between(0.01, 0.3),
+          mutationSigma: between(0.02, 0.25),
+          resetRate: between(0, 0.02)
+        },
+        nn: {
+          hidden,
+          hiddenActivation:
+            Racer.tuning.hiddenActivations[
+              Math.floor(rand() * Racer.tuning.hiddenActivations.length)
+            ],
+          inputs
+        },
+        sensors: { range: round(100, 300) },
+        sim: { decisionEvery: round(ranges.decisionEvery[0], Math.min(4, ranges.decisionEvery[1])) },
+        car: {
+          maxSpeed: round(150, 500),
+          accel: round(80, 350),
+          brakeDecel: round(200, 800),
+          maxSteer: (between(20, 55) * Math.PI) / 180
+        }
+      });
+    }
+
     function setTrackById(id, options2) {
       const def = Racer.getTrackDef(id);
       if (!def) throw new Error(`Unknown track: ${id}`);
@@ -410,6 +726,15 @@
       if (!populationSizesMatch(payload)) {
         throw new Error('Population is incompatible with this network');
       }
+      const currentKeys = Racer.nn.inputSpecs(config).map((spec) => spec.key);
+      if (Array.isArray(payload.inputKeys)) {
+        if (
+          payload.inputKeys.length !== currentKeys.length ||
+          payload.inputKeys.some((key, i) => key !== currentKeys[i])
+        ) {
+          throw new Error('Population is incompatible with this network');
+        }
+      }
       const expected = Racer.nn.genomeLength(Racer.nn.layerSizes(config));
       if (!Array.isArray(payload.population) || payload.population.length === 0) {
         throw new Error('Population is empty');
@@ -435,6 +760,8 @@
         trackName: track.name,
         generation: state.gen,
         sizes: Racer.nn.layerSizes(config),
+        inputKeys: Racer.nn.inputSpecs(config).map((spec) => spec.key),
+        hiddenActivation: config.nn.hiddenActivation || 'tanh',
         sensors: config.sensors,
         population: evolver.population.map((genome) => Array.from(genome))
       };
@@ -456,8 +783,7 @@
     }
 
     function brainInputLabels() {
-      const sensors = config.sensors.anglesDeg.map((angle) => `${angle > 0 ? '+' : ''}${angle}\u00b0`);
-      return sensors.concat(['speed', 'sin', 'cos', 'lateral', 'steer']);
+      return Racer.nn.inputSpecs(config).map((spec) => spec.label);
     }
 
     function getLeaderBrain() {
@@ -467,11 +793,13 @@
         return lastBrain;
       }
 
-      const decisionStep = Math.floor(state.stepCount / decisionEvery);
-      const key = `${state.gen}:${state.leaderIndex}:${decisionStep}`;
+      const decisionInterval = Math.max(1, Math.floor(config.sim.decisionEvery || 1));
+      const decisionStep = Math.floor(state.stepCount / decisionInterval);
+      const key = `${state.gen}:${state.leaderIndex}:${decisionStep}:${config.nn.hidden.join(',')}`;
       if (lastBrain && key === lastBrainKey) return lastBrain;
 
       const sizes = Racer.nn.layerSizes(config);
+      const specs = Racer.nn.inputSpecs(config);
       const layers = sizes.map((size, index) => ({
         name: index === 0 ? 'input' : index === sizes.length - 1 ? 'output' : `hidden ${index}`,
         size,
@@ -501,7 +829,8 @@
         finished: !!car.finished,
         stale: false,
         sizes,
-        labels: brainInputLabels(),
+        labels: specs.map((spec) => spec.label),
+        inputSigned: specs.map((spec) => spec.signed),
         inputs: layers[0].values.slice(),
         layers,
         weights,
@@ -569,6 +898,10 @@
       setCameraFollow,
       setTimeLimit,
       setLapLimit,
+      getTuning: tuningSnapshot,
+      applyTuning,
+      resetTuning,
+      randomizeTuning,
       setTrackById,
       getTracks,
       setInput,

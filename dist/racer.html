@@ -978,14 +978,23 @@ body.headless.brain-open #brainPanel {
 
     nn: {
       hidden: [16, 12],
+      hiddenActivation: 'tanh',
       inputActivation: 'tanh',
-      outputActivation: 'tanh'
+      outputActivation: 'tanh',
+      inputs: {
+        rays: [true, true, true, true, true, true, true],
+        speed: true,
+        heading: true,
+        lateral: true,
+        steer: true
+      }
     },
 
     ga: {
       population: 100,
       elite: 2,
       tournament: 4,
+      crossover: true,
       crossoverRate: 0.9,
       mutationRate: 0.08,
       mutationSigma: 0.06,
@@ -1010,6 +1019,27 @@ body.headless.brain-open #brainPanel {
       cameraResetSeconds: 0.8,
       minimapWidth: 248,
       minimapHeight: 156
+    }
+  };
+
+  Racer.tuning = {
+    hiddenActivations: ['tanh', 'relu', 'sigmoid', 'sin'],
+    ranges: {
+      population: [10, 400],
+      elite: [0, 20],
+      tournament: [1, 12],
+      crossoverRate: [0, 1],
+      mutationRate: [0, 0.5],
+      mutationSigma: [0.005, 0.5],
+      resetRate: [0, 0.05],
+      hiddenDepth: [1, 4],
+      hiddenWidth: [2, 32],
+      sensorsRange: [60, 400],
+      decisionEvery: [1, 6],
+      maxSpeed: [100, 600],
+      accel: [50, 500],
+      brakeDecel: [100, 1000],
+      maxSteerDeg: [15, 70]
     }
   };
 })(typeof globalThis !== 'undefined' ? (globalThis.Racer = globalThis.Racer || {}) : this);
@@ -2190,9 +2220,63 @@ body.headless.brain-open #brainPanel {
 
   const EXTRA_INPUTS = 5;
   const OUTPUTS = 3;
+  const HIDDEN_ACTIVATIONS = {
+    tanh: Math.tanh,
+    relu: (value) => (value > 0 ? value : 0),
+    sigmoid: (value) => 1 / (1 + Math.exp(-clamp(value, -30, 30))),
+    sin: Math.sin
+  };
+
+  function inputsConfig(config) {
+    return (config.nn && config.nn.inputs) || {};
+  }
+
+  function rayEnabled(config, index) {
+    const rays = inputsConfig(config).rays;
+    if (rays == null) return true;
+    if (Array.isArray(rays)) return rays[index] !== false;
+    return rays !== false;
+  }
+
+  function featureEnabled(config, key) {
+    return inputsConfig(config)[key] !== false;
+  }
+
+  function formatAngle(angle) {
+    return `${angle > 0 ? '+' : ''}${angle}\u00b0`;
+  }
+
+  function inputSpecs(config) {
+    const angles = config.sensors.anglesDeg;
+    const specs = [];
+    for (let i = 0; i < angles.length; i++) {
+      if (!rayEnabled(config, i)) continue;
+      specs.push({
+        key: `ray:${i}`,
+        label: formatAngle(angles[i]),
+        signed: false,
+        kind: 'ray',
+        index: i
+      });
+    }
+    if (featureEnabled(config, 'speed')) {
+      specs.push({ key: 'speed', label: 'speed', signed: false, kind: 'speed' });
+    }
+    if (featureEnabled(config, 'heading')) {
+      specs.push({ key: 'sin', label: 'sin', signed: true, kind: 'sin' });
+      specs.push({ key: 'cos', label: 'cos', signed: true, kind: 'cos' });
+    }
+    if (featureEnabled(config, 'lateral')) {
+      specs.push({ key: 'lateral', label: 'lateral', signed: true, kind: 'lateral' });
+    }
+    if (featureEnabled(config, 'steer')) {
+      specs.push({ key: 'steer', label: 'steer', signed: true, kind: 'steer' });
+    }
+    return specs;
+  }
 
   function inputSize(config) {
-    return config.sensors.anglesDeg.length + EXTRA_INPUTS;
+    return inputSpecs(config).length;
   }
 
   function layerSizes(config) {
@@ -2213,7 +2297,7 @@ body.headless.brain-open #brainPanel {
     for (let i = 1; i < sizes.length; i++) {
       const inSize = sizes[i - 1];
       const outSize = sizes[i];
-      const fanScale = (scale || 1) / Math.sqrt(inSize);
+      const fanScale = (scale || 1) / Math.sqrt(Math.max(1, inSize));
       const wCount = inSize * outSize;
       for (let w = 0; w < wCount; w++) {
         genome[offset++] = gaussian(rng) * fanScale;
@@ -2252,8 +2336,17 @@ body.headless.brain-open #brainPanel {
     };
   }
 
-  function forward(net, input) {
+  function activationFn(option) {
+    if (typeof option === 'string') return HIDDEN_ACTIVATIONS[option] || Math.tanh;
+    if (option && option.nn) {
+      return HIDDEN_ACTIVATIONS[option.nn.hiddenActivation] || Math.tanh;
+    }
+    return Math.tanh;
+  }
+
+  function forward(net, input, activation) {
     let prev = input;
+    const act = activationFn(activation);
     const layers = net.layers;
     for (let l = 0; l < layers.length; l++) {
       const layer = layers[l];
@@ -2268,7 +2361,7 @@ body.headless.brain-open #brainPanel {
         for (let i = 0; i < inSize; i++) {
           sum += W[base + i] * prev[i];
         }
-        dst[o] = isOutput ? sum : Math.tanh(sum);
+        dst[o] = isOutput ? sum : act(sum);
       }
       prev = dst;
     }
@@ -2276,23 +2369,33 @@ body.headless.brain-open #brainPanel {
   }
 
   function buildInputs(car, track, config, out) {
-    const n = car.sensors.length;
     const range = config.sensors.range;
-    for (let i = 0; i < n; i++) {
-      out[i] = clamp(car.sensors[i] / range, 0, 1);
+    const sensorCount = car.sensors ? car.sensors.length : config.sensors.anglesDeg.length;
+    let k = 0;
+    for (let i = 0; i < sensorCount; i++) {
+      if (!rayEnabled(config, i)) continue;
+      out[k++] = clamp(car.sensors[i] / range, 0, 1);
     }
-    const i = car.lastIndex;
-    const trackAngle = Math.atan2(track.tangentY[i], track.tangentX[i]);
-    const err = Racer.math.normalizeAngle(trackAngle - car.heading);
-    out[n] = clamp(car.speed / config.car.maxSpeed, 0, 1.2);
-    out[n + 1] = Math.sin(err);
-    out[n + 2] = Math.cos(err);
-    out[n + 3] = clamp(
-      car.lateral / (track.halfWidths ? track.halfWidths[car.lastIndex] : track.halfWidth),
-      -1,
-      1
-    );
-    out[n + 4] = clamp(car.steer / config.car.maxSteer, -1, 1);
+    if (featureEnabled(config, 'speed')) {
+      out[k++] = clamp(car.speed / config.car.maxSpeed, 0, 1.2);
+    }
+    if (featureEnabled(config, 'heading')) {
+      const i = car.lastIndex;
+      const trackAngle = Math.atan2(track.tangentY[i], track.tangentX[i]);
+      const err = Racer.math.normalizeAngle(trackAngle - car.heading);
+      out[k++] = Math.sin(err);
+      out[k++] = Math.cos(err);
+    }
+    if (featureEnabled(config, 'lateral')) {
+      out[k++] = clamp(
+        car.lateral / (track.halfWidths ? track.halfWidths[car.lastIndex] : track.halfWidth),
+        -1,
+        1
+      );
+    }
+    if (featureEnabled(config, 'steer')) {
+      out[k++] = clamp(car.steer / config.car.maxSteer, -1, 1);
+    }
     return out;
   }
 
@@ -2307,7 +2410,11 @@ body.headless.brain-open #brainPanel {
   Racer.nn = {
     EXTRA_INPUTS,
     OUTPUTS,
+    HIDDEN_ACTIVATIONS,
+    inputSpecs,
     inputSize,
+    rayEnabled,
+    featureEnabled,
     layerSizes,
     genomeLength,
     randomGenome,
@@ -2474,8 +2581,9 @@ body.headless.brain-open #brainPanel {
     }
 
     function tournament(sorted, rng) {
+      const size = Math.max(1, Math.floor(ga.tournament || 1));
       let best = null;
-      for (let k = 0; k < ga.tournament; k++) {
+      for (let k = 0; k < size; k++) {
         const pick = sorted[Math.floor(rng() * sorted.length)];
         if (!best || pick.fitness > best.fitness) best = pick;
       }
@@ -2491,27 +2599,36 @@ body.headless.brain-open #brainPanel {
     }
 
     function mutate(genome, rng) {
+      const resetRate = clamp(ga.resetRate || 0, 0, 1);
+      const mutationRate = clamp(ga.mutationRate || 0, 0, 1);
+      const sigma = Math.max(0, ga.mutationSigma || 0);
       for (let i = 0; i < genome.length; i++) {
-        if (rng() < ga.resetRate) {
+        if (rng() < resetRate) {
           genome[i] = gaussian(rng) * 0.5;
-        } else if (rng() < ga.mutationRate) {
-          genome[i] = clamp(genome[i] + gaussian(rng) * ga.mutationSigma, -5, 5);
+        } else if (rng() < mutationRate) {
+          genome[i] = clamp(genome[i] + gaussian(rng) * sigma, -5, 5);
         }
       }
       return genome;
     }
 
     function breed(sorted, rng) {
+      const target = Math.max(1, Math.floor(ga.population || 1));
       const next = [];
-      const eliteCount = Math.min(ga.elite, sorted.length);
+      const eliteCount = Math.min(
+        Math.max(0, Math.floor(ga.elite || 0)),
+        target,
+        sorted.length
+      );
       for (let i = 0; i < eliteCount; i++) {
         next.push(sorted[i].genome.slice());
       }
-      while (next.length < ga.population) {
+      const crossoverRate = clamp(ga.crossoverRate || 0, 0, 1);
+      while (next.length < target) {
         const mother = tournament(sorted, rng);
         const father = tournament(sorted, rng);
         const child =
-          rng() < ga.crossoverRate
+          ga.crossover !== false && rng() < crossoverRate
             ? crossover(mother.genome, father.genome, rng)
             : mother.genome.slice();
         next.push(mutate(child, rng));
@@ -2656,7 +2773,6 @@ body.headless.brain-open #brainPanel {
     const genomes = options.genomes;
     const generation = options.generation || 0;
     const dt = config.sim.dt;
-    const decisionEvery = Math.max(1, Math.floor(config.sim.decisionEvery || 1));
     let maxSteps;
     if (options.maxSteps != null) {
       maxSteps = options.maxSteps;
@@ -2721,6 +2837,7 @@ body.headless.brain-open #brainPanel {
     function tick(count) {
       count = count == null ? 1 : count;
       if (done) return false;
+      const decisionEvery = Math.max(1, Math.floor(config.sim.decisionEvery || 1));
       for (let s = 0; s < count && !done; s++) {
         let active = false;
         const decide = stepCount % decisionEvery === 0;
@@ -2731,7 +2848,7 @@ body.headless.brain-open #brainPanel {
           if (decide || !car.actions) {
             car.sense();
             Racer.nn.buildInputs(car, track, config, car.inputs);
-            const raw = Racer.nn.forward(car.net, car.inputs);
+            const raw = Racer.nn.forward(car.net, car.inputs, config);
             car.actions = Racer.nn.actionsFromOutput(raw);
           }
           car.update(car.actions, dt);
@@ -2836,7 +2953,6 @@ body.headless.brain-open #brainPanel {
     let track = options.track;
     const renderer = options.renderer;
     const dt = config.sim.dt;
-    const decisionEvery = Math.max(1, Math.floor(config.sim.decisionEvery || 1));
 
     const state = {
       track,
@@ -2868,6 +2984,7 @@ body.headless.brain-open #brainPanel {
     let autoNext = true;
     let lastBrain = null;
     let lastBrainKey = '';
+    let lastSeed = config.seed;
 
     function autopilot(car) {
       const lookAhead = 60 + car.speed * 0.45;
@@ -2924,10 +3041,11 @@ body.headless.brain-open #brainPanel {
     }
 
     function resetEvolution(seed, genomes) {
+      lastSeed = seed != null ? seed : config.seed;
       evolver = Racer.createEvolver({
         config,
         track,
-        seed: seed != null ? seed : config.seed,
+        seed: lastSeed,
         genomes: genomes || undefined,
         timeLimitSeconds: state.timeLimitSeconds,
         lapLimit: state.lapLimit
@@ -3127,6 +3245,321 @@ body.headless.brain-open #brainPanel {
       if (evolver && evolver.setLapLimit) evolver.setLapLimit(state.lapLimit);
     }
 
+    function tuningRanges() {
+      return Racer.tuning.ranges;
+    }
+
+    function clampTuningNumber(value, range, fallback) {
+      const num = Number(value);
+      if (!Number.isFinite(num)) return fallback;
+      return clamp(num, range[0], range[1]);
+    }
+
+    function clampTuningInt(value, range, fallback) {
+      return Math.round(clampTuningNumber(value, range, fallback));
+    }
+
+    function tuningSnapshot() {
+      const nn = config.nn;
+      return {
+        ga: {
+          population: config.ga.population,
+          elite: config.ga.elite,
+          tournament: config.ga.tournament,
+          crossover: config.ga.crossover !== false,
+          crossoverRate: config.ga.crossoverRate,
+          mutationRate: config.ga.mutationRate,
+          mutationSigma: config.ga.mutationSigma,
+          resetRate: config.ga.resetRate
+        },
+        nn: {
+          hidden: Array.from(nn.hidden || []),
+          hiddenActivation: nn.hiddenActivation || 'tanh',
+          inputs: {
+            rays: Array.from(config.sensors.anglesDeg, (_, i) => Racer.nn.rayEnabled(config, i)),
+            speed: Racer.nn.featureEnabled(config, 'speed'),
+            heading: Racer.nn.featureEnabled(config, 'heading'),
+            lateral: Racer.nn.featureEnabled(config, 'lateral'),
+            steer: Racer.nn.featureEnabled(config, 'steer')
+          }
+        },
+        sensors: {
+          range: config.sensors.range
+        },
+        sim: {
+          decisionEvery: config.sim.decisionEvery
+        },
+        car: {
+          maxSpeed: config.car.maxSpeed,
+          accel: config.car.accel,
+          brakeDecel: config.car.brakeDecel,
+          maxSteer: config.car.maxSteer
+        }
+      };
+    }
+
+    const initialTuning = tuningSnapshot();
+
+    function cloneTuning(value) {
+      return {
+        ga: Object.assign({}, value.ga),
+        nn: {
+          hidden: value.nn.hidden.slice(),
+          hiddenActivation: value.nn.hiddenActivation,
+          inputs: {
+            rays: value.nn.inputs.rays.slice(),
+            speed: value.nn.inputs.speed,
+            heading: value.nn.inputs.heading,
+            lateral: value.nn.inputs.lateral,
+            steer: value.nn.inputs.steer
+          }
+        },
+        sensors: Object.assign({}, value.sensors),
+        sim: Object.assign({}, value.sim),
+        car: Object.assign({}, value.car)
+      };
+    }
+
+    function mergeTuning(current, patch) {
+      patch = patch || {};
+      const next = cloneTuning(current);
+      if (patch.ga) Object.assign(next.ga, patch.ga);
+      if (patch.nn) {
+        if (patch.nn.hidden != null) next.nn.hidden = patch.nn.hidden.slice();
+        if (patch.nn.hiddenActivation != null) {
+          next.nn.hiddenActivation = patch.nn.hiddenActivation;
+        }
+        if (patch.nn.inputs) {
+          const inputs = patch.nn.inputs;
+          if (inputs.rays != null) next.nn.inputs.rays = inputs.rays.slice();
+          for (const key of ['speed', 'heading', 'lateral', 'steer']) {
+            if (inputs[key] != null) next.nn.inputs[key] = !!inputs[key];
+          }
+        }
+      }
+      if (patch.sensors) Object.assign(next.sensors, patch.sensors);
+      if (patch.sim) Object.assign(next.sim, patch.sim);
+      if (patch.car) Object.assign(next.car, patch.car);
+      return next;
+    }
+
+    function normalizeTuning(candidate) {
+      const ranges = tuningRanges();
+      const angles = config.sensors.anglesDeg;
+      const next = candidate;
+      next.ga.population = clampTuningInt(
+        next.ga.population,
+        ranges.population,
+        config.ga.population
+      );
+      next.ga.elite = clampTuningInt(
+        next.ga.elite,
+        [ranges.elite[0], Math.min(ranges.elite[1], next.ga.population)],
+        config.ga.elite
+      );
+      next.ga.tournament = clampTuningInt(
+        next.ga.tournament,
+        ranges.tournament,
+        config.ga.tournament
+      );
+      next.ga.crossover = next.ga.crossover !== false;
+      next.ga.crossoverRate = clampTuningNumber(
+        next.ga.crossoverRate,
+        ranges.crossoverRate,
+        config.ga.crossoverRate
+      );
+      next.ga.mutationRate = clampTuningNumber(
+        next.ga.mutationRate,
+        ranges.mutationRate,
+        config.ga.mutationRate
+      );
+      next.ga.mutationSigma = clampTuningNumber(
+        next.ga.mutationSigma,
+        ranges.mutationSigma,
+        config.ga.mutationSigma
+      );
+      next.ga.resetRate = clampTuningNumber(
+        next.ga.resetRate,
+        ranges.resetRate,
+        config.ga.resetRate
+      );
+
+      const hidden = Array.isArray(next.nn.hidden) ? next.nn.hidden : config.nn.hidden;
+      const depth = clampTuningInt(hidden.length, ranges.hiddenDepth, 1);
+      next.nn.hidden = [];
+      for (let i = 0; i < depth; i++) {
+        next.nn.hidden.push(
+          clampTuningInt(
+            hidden[i] != null ? hidden[i] : hidden[hidden.length - 1],
+            ranges.hiddenWidth,
+            12
+          )
+        );
+      }
+      if (!Racer.tuning.hiddenActivations.includes(next.nn.hiddenActivation)) {
+        next.nn.hiddenActivation = config.nn.hiddenActivation || 'tanh';
+      }
+
+      const rays = Array.isArray(next.nn.inputs.rays) ? next.nn.inputs.rays : [];
+      next.nn.inputs.rays = Array.from(angles, (_, i) => rays[i] !== false);
+      for (const key of ['speed', 'heading', 'lateral', 'steer']) {
+        next.nn.inputs[key] = next.nn.inputs[key] !== false;
+      }
+      let enabledScalars = next.nn.inputs.rays.filter(Boolean).length;
+      if (next.nn.inputs.heading) enabledScalars += 2;
+      if (next.nn.inputs.speed) enabledScalars += 1;
+      if (next.nn.inputs.lateral) enabledScalars += 1;
+      if (next.nn.inputs.steer) enabledScalars += 1;
+      if (enabledScalars === 0) {
+        throw new Error('At least one network input must stay enabled');
+      }
+
+      next.sensors.range = clampTuningNumber(
+        next.sensors.range,
+        ranges.sensorsRange,
+        config.sensors.range
+      );
+      next.sim.decisionEvery = clampTuningInt(
+        next.sim.decisionEvery,
+        ranges.decisionEvery,
+        config.sim.decisionEvery
+      );
+      next.car.maxSpeed = clampTuningNumber(
+        next.car.maxSpeed,
+        ranges.maxSpeed,
+        config.car.maxSpeed
+      );
+      next.car.accel = clampTuningNumber(
+        next.car.accel,
+        ranges.accel,
+        config.car.accel
+      );
+      next.car.brakeDecel = clampTuningNumber(
+        next.car.brakeDecel,
+        ranges.brakeDecel,
+        config.car.brakeDecel
+      );
+      const steerRange = [
+        (ranges.maxSteerDeg[0] * Math.PI) / 180,
+        (ranges.maxSteerDeg[1] * Math.PI) / 180
+      ];
+      next.car.maxSteer = clampTuningNumber(
+        next.car.maxSteer,
+        steerRange,
+        config.car.maxSteer
+      );
+      return next;
+    }
+
+    function commitTuning(next) {
+      Object.assign(config.ga, next.ga);
+      config.nn.hidden = next.nn.hidden.slice();
+      config.nn.hiddenActivation = next.nn.hiddenActivation;
+      config.nn.inputs = {
+        rays: next.nn.inputs.rays.slice(),
+        speed: next.nn.inputs.speed,
+        heading: next.nn.inputs.heading,
+        lateral: next.nn.inputs.lateral,
+        steer: next.nn.inputs.steer
+      };
+      config.sensors.range = next.sensors.range;
+      config.sim.decisionEvery = next.sim.decisionEvery;
+      Object.assign(config.car, next.car);
+    }
+
+    function brainShapeKey() {
+      return (
+        Racer.nn
+          .inputSpecs(config)
+          .map((spec) => spec.key)
+          .join('|') +
+        '#' +
+        config.nn.hidden.join(',')
+      );
+    }
+
+    function applyTuning(patch) {
+      const next = normalizeTuning(mergeTuning(tuningSnapshot(), patch));
+      const beforeShape = brainShapeKey();
+      const beforeActivation = config.nn.hiddenActivation;
+      commitTuning(next);
+      const shapeChanged = brainShapeKey() !== beforeShape;
+      if (shapeChanged || config.nn.hiddenActivation !== beforeActivation) {
+        lastBrain = null;
+        lastBrainKey = '';
+      }
+      if (shapeChanged) {
+        resetEvolution(lastSeed);
+      } else {
+        render();
+      }
+      return {
+        shapeChanged,
+        restarted: shapeChanged,
+        tuning: tuningSnapshot()
+      };
+    }
+
+    function resetTuning() {
+      return applyTuning(cloneTuning(initialTuning));
+    }
+
+    function randomizeTuning(rng) {
+      const rand = typeof rng === 'function' ? rng : Math.random;
+      const between = (min, max) => min + (max - min) * rand();
+      const round = (min, max) => Math.round(between(min, max));
+      const ranges = tuningRanges();
+      const angles = config.sensors.anglesDeg;
+      const depth = round(ranges.hiddenDepth[0], Math.min(3, ranges.hiddenDepth[1]));
+      const hidden = [];
+      for (let i = 0; i < depth; i++) hidden.push(round(4, Math.min(20, ranges.hiddenWidth[1])));
+      const rays = angles.map(() => rand() > 0.25);
+      const inputs = {
+        rays,
+        speed: rand() > 0.2,
+        heading: rand() > 0.2,
+        lateral: rand() > 0.2,
+        steer: rand() > 0.2
+      };
+      if (
+        !rays.some(Boolean) &&
+        !inputs.speed &&
+        !inputs.heading &&
+        !inputs.lateral &&
+        !inputs.steer
+      ) {
+        inputs.rays[Math.floor(angles.length / 2)] = true;
+      }
+      return applyTuning({
+        ga: {
+          population: round(20, 160),
+          elite: round(0, 6),
+          tournament: round(1, 8),
+          crossover: rand() > 0.2,
+          crossoverRate: between(0.4, 1),
+          mutationRate: between(0.01, 0.3),
+          mutationSigma: between(0.02, 0.25),
+          resetRate: between(0, 0.02)
+        },
+        nn: {
+          hidden,
+          hiddenActivation:
+            Racer.tuning.hiddenActivations[
+              Math.floor(rand() * Racer.tuning.hiddenActivations.length)
+            ],
+          inputs
+        },
+        sensors: { range: round(100, 300) },
+        sim: { decisionEvery: round(ranges.decisionEvery[0], Math.min(4, ranges.decisionEvery[1])) },
+        car: {
+          maxSpeed: round(150, 500),
+          accel: round(80, 350),
+          brakeDecel: round(200, 800),
+          maxSteer: (between(20, 55) * Math.PI) / 180
+        }
+      });
+    }
+
     function setTrackById(id, options2) {
       const def = Racer.getTrackDef(id);
       if (!def) throw new Error(`Unknown track: ${id}`);
@@ -3238,6 +3671,15 @@ body.headless.brain-open #brainPanel {
       if (!populationSizesMatch(payload)) {
         throw new Error('Population is incompatible with this network');
       }
+      const currentKeys = Racer.nn.inputSpecs(config).map((spec) => spec.key);
+      if (Array.isArray(payload.inputKeys)) {
+        if (
+          payload.inputKeys.length !== currentKeys.length ||
+          payload.inputKeys.some((key, i) => key !== currentKeys[i])
+        ) {
+          throw new Error('Population is incompatible with this network');
+        }
+      }
       const expected = Racer.nn.genomeLength(Racer.nn.layerSizes(config));
       if (!Array.isArray(payload.population) || payload.population.length === 0) {
         throw new Error('Population is empty');
@@ -3263,6 +3705,8 @@ body.headless.brain-open #brainPanel {
         trackName: track.name,
         generation: state.gen,
         sizes: Racer.nn.layerSizes(config),
+        inputKeys: Racer.nn.inputSpecs(config).map((spec) => spec.key),
+        hiddenActivation: config.nn.hiddenActivation || 'tanh',
         sensors: config.sensors,
         population: evolver.population.map((genome) => Array.from(genome))
       };
@@ -3284,8 +3728,7 @@ body.headless.brain-open #brainPanel {
     }
 
     function brainInputLabels() {
-      const sensors = config.sensors.anglesDeg.map((angle) => `${angle > 0 ? '+' : ''}${angle}\u00b0`);
-      return sensors.concat(['speed', 'sin', 'cos', 'lateral', 'steer']);
+      return Racer.nn.inputSpecs(config).map((spec) => spec.label);
     }
 
     function getLeaderBrain() {
@@ -3295,11 +3738,13 @@ body.headless.brain-open #brainPanel {
         return lastBrain;
       }
 
-      const decisionStep = Math.floor(state.stepCount / decisionEvery);
-      const key = `${state.gen}:${state.leaderIndex}:${decisionStep}`;
+      const decisionInterval = Math.max(1, Math.floor(config.sim.decisionEvery || 1));
+      const decisionStep = Math.floor(state.stepCount / decisionInterval);
+      const key = `${state.gen}:${state.leaderIndex}:${decisionStep}:${config.nn.hidden.join(',')}`;
       if (lastBrain && key === lastBrainKey) return lastBrain;
 
       const sizes = Racer.nn.layerSizes(config);
+      const specs = Racer.nn.inputSpecs(config);
       const layers = sizes.map((size, index) => ({
         name: index === 0 ? 'input' : index === sizes.length - 1 ? 'output' : `hidden ${index}`,
         size,
@@ -3329,7 +3774,8 @@ body.headless.brain-open #brainPanel {
         finished: !!car.finished,
         stale: false,
         sizes,
-        labels: brainInputLabels(),
+        labels: specs.map((spec) => spec.label),
+        inputSigned: specs.map((spec) => spec.signed),
         inputs: layers[0].values.slice(),
         layers,
         weights,
@@ -3397,6 +3843,10 @@ body.headless.brain-open #brainPanel {
       setCameraFollow,
       setTimeLimit,
       setLapLimit,
+      getTuning: tuningSnapshot,
+      applyTuning,
+      resetTuning,
+      randomizeTuning,
       setTrackById,
       getTracks,
       setInput,
@@ -4035,6 +4485,7 @@ body.headless.brain-open #brainPanel {
       ctx.save();
       ctx.translate(car.x, car.y);
       for (let i = 0; i < car.sensorAngles.length; i++) {
+        if (Racer.nn && Racer.nn.rayEnabled && !Racer.nn.rayEnabled(config, i)) continue;
         const a = car.heading + car.sensorAngles[i];
         const d = car.sensors[i];
         const hit = d < range - 0.5;
@@ -4367,6 +4818,7 @@ body.headless.brain-open #brainPanel {
       }
 
       const signedStart = Math.max(0, brain.labels.length - 4);
+      const signedInputs = Array.isArray(brain.inputSigned) ? brain.inputSigned : null;
       const outputActions = [brain.actions.steer, brain.actions.throttle, brain.actions.brake];
 
       for (let layerIndex = 0; layerIndex < sizes.length; layerIndex++) {
@@ -4384,7 +4836,7 @@ body.headless.brain-open #brainPanel {
           let norm;
 
           if (layerIndex === 0) {
-            signed = nodeIndex >= signedStart;
+            signed = signedInputs ? !!signedInputs[nodeIndex] : nodeIndex >= signedStart;
             norm = signed ? clamp(rawValue, -1, 1) : clamp(rawValue, 0, 1);
           } else if (isOutput) {
             const action = outputActions[nodeIndex] != null ? outputActions[nodeIndex] : rawValue;

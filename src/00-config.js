@@ -39,14 +39,23 @@
 
     nn: {
       hidden: [16, 12],
+      hiddenActivation: 'tanh',
       inputActivation: 'tanh',
-      outputActivation: 'tanh'
+      outputActivation: 'tanh',
+      inputs: {
+        rays: [true, true, true, true, true, true, true],
+        speed: true,
+        heading: true,
+        lateral: true,
+        steer: true
+      }
     },
 
     ga: {
       population: 100,
       elite: 2,
       tournament: 4,
+      crossover: true,
       crossoverRate: 0.9,
       mutationRate: 0.08,
       mutationSigma: 0.06,
@@ -71,6 +80,27 @@
       cameraResetSeconds: 0.8,
       minimapWidth: 248,
       minimapHeight: 156
+    }
+  };
+
+  Racer.tuning = {
+    hiddenActivations: ['tanh', 'relu', 'sigmoid', 'sin'],
+    ranges: {
+      population: [10, 400],
+      elite: [0, 20],
+      tournament: [1, 12],
+      crossoverRate: [0, 1],
+      mutationRate: [0, 0.5],
+      mutationSigma: [0.005, 0.5],
+      resetRate: [0, 0.05],
+      hiddenDepth: [1, 4],
+      hiddenWidth: [2, 32],
+      sensorsRange: [60, 400],
+      decisionEvery: [1, 6],
+      maxSpeed: [100, 600],
+      accel: [50, 500],
+      brakeDecel: [100, 1000],
+      maxSteerDeg: [15, 70]
     }
   };
 })(typeof globalThis !== 'undefined' ? (globalThis.Racer = globalThis.Racer || {}) : this);
