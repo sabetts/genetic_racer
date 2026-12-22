@@ -511,6 +511,10 @@
       output.textContent = opts.format(value);
       if (opts.onChange) opts.onChange(value);
     });
+    if (opts.tip) {
+      row.title = opts.tip;
+      input.title = opts.tip;
+    }
     row.append(label, input, output);
     parent.appendChild(row);
     tuneControls.set(opts.id, { input, output, format: opts.format });
@@ -533,6 +537,10 @@
     }
     select.value = opts.value;
     select.addEventListener('change', () => opts.onChange(select.value));
+    if (opts.tip) {
+      row.title = opts.tip;
+      select.title = opts.tip;
+    }
     row.append(label, select);
     parent.appendChild(row);
     tuneControls.set(opts.id, { input: select, output: null, format: null });
@@ -548,6 +556,10 @@
     const text = document.createElement('span');
     text.textContent = opts.label;
     input.addEventListener('change', () => opts.onChange(input.checked));
+    if (opts.tip) {
+      label.title = opts.tip;
+      input.title = opts.tip;
+    }
     label.append(input, text);
     parent.appendChild(label);
     tuneControls.set(opts.id, { input, output: null, format: null });
@@ -651,10 +663,11 @@
     ui.tuneBody.textContent = '';
 
     const evolution = tuneSection('evolution', 'EVOLUTION');
-    tuneNote(evolution, 'GA changes apply from the next breeding; population resizes the next generation.');
+    tuneNote(evolution, 'Applies next breeding; population resizes the next generation.');
     tuneRange(evolution, {
       id: 'tune-ga-population',
       label: 'Population',
+      tip: 'Number of cars evaluated each generation; resizing applies to the next generation',
       min: ranges.population[0],
       max: ranges.population[1],
       step: 1,
@@ -665,6 +678,7 @@
     tuneRange(evolution, {
       id: 'tune-ga-elite',
       label: 'Elites',
+      tip: 'Best cars copied unchanged into the next generation',
       min: ranges.elite[0],
       max: Math.min(ranges.elite[1], tuning.ga.population),
       step: 1,
@@ -675,6 +689,7 @@
     tuneRange(evolution, {
       id: 'tune-ga-tournament',
       label: 'Tournament',
+      tip: 'Candidates sampled per parent; higher values mean stronger selection pressure',
       min: ranges.tournament[0],
       max: ranges.tournament[1],
       step: 1,
@@ -685,12 +700,14 @@
     tuneToggle(evolution, {
       id: 'tune-ga-crossover',
       label: 'Crossover enabled',
+      tip: 'Mix genes from two parents when breeding instead of cloning one parent',
       checked: tuning.ga.crossover,
       onChange: (checked) => applyTune({ ga: { crossover: checked } })
     });
     tuneRange(evolution, {
       id: 'tune-ga-crossoverRate',
       label: 'Crossover rate',
+      tip: 'Chance a child is produced by crossover instead of cloning one parent',
       min: ranges.crossoverRate[0],
       max: ranges.crossoverRate[1],
       step: 0.01,
@@ -701,6 +718,7 @@
     tuneRange(evolution, {
       id: 'tune-ga-mutationRate',
       label: 'Mutation rate',
+      tip: 'Chance each weight or bias is randomly nudged',
       min: ranges.mutationRate[0],
       max: ranges.mutationRate[1],
       step: 0.005,
@@ -711,6 +729,7 @@
     tuneRange(evolution, {
       id: 'tune-ga-mutationSigma',
       label: 'Mutation strength',
+      tip: 'Size of the random change applied when a weight mutates',
       min: ranges.mutationSigma[0],
       max: ranges.mutationSigma[1],
       step: 0.005,
@@ -721,6 +740,7 @@
     tuneRange(evolution, {
       id: 'tune-ga-resetRate',
       label: 'Reset rate',
+      tip: 'Chance each weight is replaced with a fresh random value',
       min: ranges.resetRate[0],
       max: ranges.resetRate[1],
       step: 0.0005,
@@ -730,10 +750,11 @@
     });
 
     const brain = tuneSection('brain', 'BRAIN');
-    tuneNote(brain, 'Depth, widths, and inputs change the brain shape and restart the run. Activation applies live.');
+    tuneNote(brain, 'Shape changes restart the run; activation applies live.');
     tuneRange(brain, {
       id: 'tune-nn-depth',
       label: 'Hidden depth',
+      tip: 'Number of hidden layers; changing this restarts the run',
       min: ranges.hiddenDepth[0],
       max: ranges.hiddenDepth[1],
       step: 1,
@@ -752,6 +773,7 @@
       tuneRange(brain, {
         id: `tune-nn-width-${i}`,
         label: `Hidden ${i + 1} width`,
+        tip: `Neurons in hidden layer ${i + 1}; changing this restarts the run`,
         min: ranges.hiddenWidth[0],
         max: ranges.hiddenWidth[1],
         step: 1,
@@ -767,6 +789,7 @@
     tuneSelect(brain, {
       id: 'tune-nn-activation',
       label: 'Hidden activation',
+      tip: 'Activation function used by hidden neurons; applies live',
       value: tuning.nn.hiddenActivation,
       options: Racer.tuning.hiddenActivations.map((name) => ({
         value: name,
@@ -776,14 +799,16 @@
     });
 
     const inputs = tuneSection('inputs', 'INPUTS');
-    tuneNote(inputs, 'Toggling any input changes the input layer and restarts the run. Sensor range applies live.');
-    const rays = document.createElement('div');
-    rays.className = 'tune-toggle-grid';
+    tuneNote(inputs, 'Input toggles restart the run; sensor range applies live.');
+    const inputGrid = document.createElement('div');
+    inputGrid.className = 'tune-toggle-grid';
     for (let i = 0; i < tuning.nn.inputs.rays.length; i++) {
       const angle = config.sensors.anglesDeg[i];
-      tuneToggle(rays, {
+      const angleLabel = `${angle > 0 ? '+' : ''}${angle}\u00b0`;
+      tuneToggle(inputGrid, {
         id: `tune-input-ray-${i}`,
-        label: `${angle > 0 ? '+' : ''}${angle}\u00b0 ray`,
+        label: `${angleLabel} ray`,
+        tip: `Feed the ${angleLabel} ray sensor into the network; toggling restarts the run`,
         checked: tuning.nn.inputs.rays[i],
         onChange: (checked) => {
           const current = harness.getTuning().nn.inputs.rays.slice();
@@ -792,29 +817,28 @@
         }
       });
     }
-    inputs.appendChild(rays);
-    const features = document.createElement('div');
-    features.className = 'tune-toggle-grid';
-    const featureLabels = {
-      speed: 'Speed',
-      heading: 'Heading sin/cos',
-      lateral: 'Lateral offset',
-      steer: 'Current steer'
-    };
-    for (const key of ['speed', 'heading', 'lateral', 'steer']) {
-      tuneToggle(features, {
-        id: `tune-input-${key}`,
-        label: featureLabels[key],
-        checked: tuning.nn.inputs[key],
+    const features = [
+      { key: 'speed', label: 'Speed', tip: 'Feed current speed into the network; toggling restarts the run' },
+      { key: 'heading', label: 'Heading', tip: 'Feed heading error as sin and cos into the network; toggling restarts the run' },
+      { key: 'lateral', label: 'Lateral', tip: "Feed the car's offset from the track center into the network; toggling restarts the run" },
+      { key: 'steer', label: 'Steer', tip: 'Feed the current steering angle into the network; toggling restarts the run' }
+    ];
+    for (const feature of features) {
+      tuneToggle(inputGrid, {
+        id: `tune-input-${feature.key}`,
+        label: feature.label,
+        tip: feature.tip,
+        checked: tuning.nn.inputs[feature.key],
         onChange: (checked) => {
-          applyTune({ nn: { inputs: { [key]: checked } } }, { rebuild: true });
+          applyTune({ nn: { inputs: { [feature.key]: checked } } }, { rebuild: true });
         }
       });
     }
-    inputs.appendChild(features);
+    inputs.appendChild(inputGrid);
     tuneRange(inputs, {
       id: 'tune-sensors-range',
       label: 'Sensor range',
+      tip: 'How far ahead each ray sensor detects the track; applies live',
       min: ranges.sensorsRange[0],
       max: ranges.sensorsRange[1],
       step: 5,
@@ -823,11 +847,12 @@
       onInput: (value) => applyTune({ sensors: { range: value } })
     });
 
-    const sim = tuneSection('sim', 'SIM / CAR');
-    tuneNote(sim, 'Applies immediately to the current run and cars.');
-    tuneRange(sim, {
+    const car = tuneSection('sim', 'CAR');
+    tuneNote(car, 'Applies immediately to the current run and cars.');
+    tuneRange(car, {
       id: 'tune-sim-decision',
       label: 'Reaction interval',
+      tip: 'Simulation ticks between network decisions; higher means slower reactions',
       min: ranges.decisionEvery[0],
       max: ranges.decisionEvery[1],
       step: 1,
@@ -835,9 +860,10 @@
       format: (value) => `${value} tick${value === 1 ? '' : 's'}`,
       onInput: (value) => applyTune({ sim: { decisionEvery: value } })
     });
-    tuneRange(sim, {
+    tuneRange(car, {
       id: 'tune-car-maxSpeed',
       label: 'Max speed',
+      tip: 'Top speed of the car in pixels per second',
       min: ranges.maxSpeed[0],
       max: ranges.maxSpeed[1],
       step: 5,
@@ -845,9 +871,10 @@
       format: (value) => `${value}px/s`,
       onInput: (value) => applyTune({ car: { maxSpeed: value } })
     });
-    tuneRange(sim, {
+    tuneRange(car, {
       id: 'tune-car-accel',
       label: 'Acceleration',
+      tip: 'Forward acceleration in pixels per second squared',
       min: ranges.accel[0],
       max: ranges.accel[1],
       step: 5,
@@ -855,9 +882,10 @@
       format: (value) => String(value),
       onInput: (value) => applyTune({ car: { accel: value } })
     });
-    tuneRange(sim, {
+    tuneRange(car, {
       id: 'tune-car-brake',
       label: 'Braking',
+      tip: 'Braking deceleration in pixels per second squared',
       min: ranges.brakeDecel[0],
       max: ranges.brakeDecel[1],
       step: 10,
@@ -866,9 +894,10 @@
       onInput: (value) => applyTune({ car: { brakeDecel: value } })
     });
     const steerDeg = Math.round((tuning.car.maxSteer * 180) / Math.PI);
-    tuneRange(sim, {
+    tuneRange(car, {
       id: 'tune-car-steer',
       label: 'Max steer',
+      tip: 'Maximum steering angle; applies live',
       min: ranges.maxSteerDeg[0],
       max: ranges.maxSteerDeg[1],
       step: 1,

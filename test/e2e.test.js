@@ -1697,7 +1697,19 @@ test('tune panel edits live parameters and restarts only on shape changes', { ti
       crossRate: document.getElementById('tune-ga-crossoverRate').value,
       activation: document.getElementById('tune-nn-activation').value,
       widthSliders: document.querySelectorAll('[id^="tune-nn-width-"]').length,
-      noteText: document.getElementById('tuneBody').innerText
+      noteText: document.getElementById('tuneBody').innerText,
+      hasTitle: !!document.querySelector('#tunePanel .hud-title'),
+      summaries: Array.from(document.querySelectorAll('#tuneBody summary'), (node) => node.textContent),
+      arrowContent: getComputedStyle(document.querySelector('#tuneBody summary'), '::before').content,
+      inputGrids: document.querySelectorAll('#tunePanel .tune-toggle-grid').length,
+      inputGridToggles: document.querySelectorAll('#tunePanel .tune-toggle-grid input[type="checkbox"]').length,
+      missingTips: Array.from(document.querySelectorAll('#tuneBody input, #tuneBody select'))
+        .filter((node) => !(node.closest('.tune-row, .tune-toggle') || node).title).length,
+      populationTip: document.querySelector('#tune-ga-population').closest('.tune-row').title,
+      body: (() => {
+        const body = document.getElementById('tuneBody');
+        return { client: body.clientHeight, scroll: body.scrollHeight };
+      })()
     };
   });
   assert.match(state.bodyClass, /\btune-open\b/);
@@ -1711,6 +1723,14 @@ test('tune panel edits live parameters and restarts only on shape changes', { ti
   assert.equal(state.widthSliders, 2);
   assert.match(state.noteText, /restart the run/);
   assert.match(state.noteText, /\u00b0 ray/);
+  assert.equal(state.hasTitle, false, 'TUNE heading should be removed');
+  assert.deepEqual(state.summaries, ['EVOLUTION', 'BRAIN', 'INPUTS', 'CAR']);
+  assert.equal(state.arrowContent, 'none', 'section headers should not show a marker dot');
+  assert.equal(state.inputGrids, 1, 'all input toggles should share one grid');
+  assert.equal(state.inputGridToggles, 11);
+  assert.equal(state.missingTips, 0, 'every control should have an explanatory tooltip');
+  assert.match(state.populationTip, /cars evaluated each generation/i);
+  assert.ok(state.body.scroll <= state.body.client + 0.5, `panel should fit at 1280x800: ${state.body.scroll} > ${state.body.client}`);
   await page.screenshot({ path: path.join(ARTIFACTS, 'e2e-tune-desktop.png') });
 
   await page.click('#tune-ga-crossover');
@@ -1936,6 +1956,62 @@ test('compact tune sheet is touch friendly, exclusive, and dismissible', { timeo
 
   assert.deepEqual(errors, []);
   await context.close();
+});
+
+test('tune panel fits tall screens and keeps values clear of the scrollbar', { timeout: 120000 }, async () => {
+  async function measureAt(width, height) {
+    const page = await browser.newPage({ viewport: { width, height } });
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.stack || error.message));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    await page.goto(`${baseUrl}/dist/dev.html?mode=headless&ui=1&brain=0`, { waitUntil: 'load' });
+    await page.waitForFunction(() => window.Racer && window.Racer.ready);
+    await page.click('#btnTune');
+    await page.waitForTimeout(80);
+    const result = await page.evaluate(() => {
+      const body = document.getElementById('tuneBody');
+      const style = getComputedStyle(body);
+      const rect = body.getBoundingClientRect();
+      const values = Array.from(document.querySelectorAll('.tune-value'), (node) => node.getBoundingClientRect());
+      return {
+        clientHeight: body.clientHeight,
+        scrollHeight: body.scrollHeight,
+        scrollbarGutter: style.scrollbarGutter,
+        paddingRight: parseFloat(style.paddingRight),
+        bodyRight: rect.right,
+        maxValueRight: Math.max(...values.map((item) => item.right)),
+        panelRect: (() => {
+          const panel = document.getElementById('tunePanel').getBoundingClientRect();
+          return { top: panel.top, bottom: panel.bottom, right: panel.right };
+        })(),
+        dockTop: document.getElementById('controls').getBoundingClientRect().top
+      };
+    });
+    await page.close();
+    return { result, errors };
+  }
+
+  for (const size of [{ width: 1440, height: 900 }, { width: 1920, height: 1080 }]) {
+    const { result, errors } = await measureAt(size.width, size.height);
+    assert.ok(
+      result.scrollHeight <= result.clientHeight + 0.5,
+      `${size.width}x${size.height}: tune panel should not scroll (${result.scrollHeight} > ${result.clientHeight})`
+    );
+    assert.ok(result.panelRect.bottom <= result.dockTop - 4, 'panel should stay above the dock');
+    assert.deepEqual(errors, []);
+  }
+
+  const short = await measureAt(1280, 620);
+  assert.ok(short.result.scrollHeight > short.result.clientHeight, 'short viewport should scroll');
+  assert.equal(short.result.scrollbarGutter, 'stable');
+  assert.ok(short.result.paddingRight >= 10, `padding right ${short.result.paddingRight}`);
+  assert.ok(
+    short.result.maxValueRight <= short.result.bodyRight - short.result.paddingRight + 0.5,
+    `values overlap the reserved gutter: ${short.result.maxValueRight} > ${short.result.bodyRight}`
+  );
+  assert.deepEqual(short.errors, []);
 });
 
 test('switching between compact and desktop layouts resets panels and reflows the canvas', async () => {
