@@ -585,7 +585,7 @@ test('large track follows the leading car with fit/follow camera', { timeout: 12
     'narrows',
     'bale-run',
     'twisted-snake',
-    'intestine',
+    'kaleidoscope',
     'hairball',
     'maelstrom',
     'mountain-pass'

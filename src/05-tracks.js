@@ -303,21 +303,131 @@
     bales: []
   };
 
-  const intestine = {
-    id: 'intestine',
-    name: 'Intestine',
-    camera: 'follow',
-    cameraSpan: 680,
-    maxSeconds: 30,
-    width: 56,
-    samplesPerSegment: 8,
-    controlPoints: wobblePoints(850, 585, 474, 192, [
-      { amp: 27, freq: 2, phase: 0.43 },
-      { amp: 9, freq: 8, phase: 2.16 },
-      { amp: 14, freq: 12, phase: 3.32 }
-    ]),
-    bales: []
-  };
+  function kaleidoscopeLayout(options) {
+    const {
+      arms = 6,
+      ringRadius = 390,
+      outerRadius = 160,
+      eyeRadius = 42,
+      coilSpanDegrees = 330,
+      coilPower = 2,
+      handle = 160,
+      width = 56,
+      hairpinWidth = 52,
+      sweepWidth = 64,
+      coilSteps = 64,
+      sweepSteps = 28
+    } = options;
+    const centerX = 850;
+    const centerY = 600;
+    const span = (coilSpanDegrees * Math.PI) / 180;
+    const sector = TAU / arms;
+    const points = [];
+    const widths = [];
+
+    function push(x, y, w) {
+      points.push([x, y]);
+      widths.push(w);
+    }
+
+    // One spiral coil. It enters at the inner tip of the opening, tightens
+    // around the eye, then opens out onto the radial exit, always turning the
+    // same way so the coil has continuous curvature.
+    for (let i = 0; i < coilSteps; i++) {
+      const t = i / coilSteps;
+      const eased = t * t * (3 - 2 * t);
+      const radius = eyeRadius + (outerRadius - eyeRadius) * Math.abs(2 * t - 1) ** coilPower;
+      const angle = span * (1 - eased);
+      push(
+        centerX + ringRadius + radius * Math.cos(angle),
+        centerY + radius * Math.sin(angle),
+        t < 0.24 || t > 0.76 ? hairpinWidth : width
+      );
+    }
+
+    // A cubic Hermite sweep links the exit to the next coil's entry. Matching
+    // both endpoint tangents keeps the join smooth, and the long handles bow
+    // the sweep outside the ring like a petal.
+    const exitX = centerX + ringRadius + outerRadius;
+    const exitY = centerY;
+    const entryX = ringRadius + outerRadius * Math.cos(span);
+    const entryY = outerRadius * Math.sin(span);
+    const cosSector = Math.cos(sector);
+    const sinSector = Math.sin(sector);
+    const nextX =
+      centerX + entryX * cosSector - entryY * sinSector;
+    const nextY =
+      centerY + entryX * sinSector + entryY * cosSector;
+    const inX = -Math.cos(span);
+    const inY = -Math.sin(span);
+    const endDirX = inX * cosSector - inY * sinSector;
+    const endDirY = inX * sinSector + inY * cosSector;
+    const c1x = exitX + handle;
+    const c1y = exitY;
+    const c2x = nextX - endDirX * handle;
+    const c2y = nextY - endDirY * handle;
+    for (let i = 0; i < sweepSteps; i++) {
+      const u = i / sweepSteps;
+      const inv = 1 - u;
+      const a = inv * inv * inv;
+      const b = 3 * inv * inv * u;
+      const c = 3 * inv * u * u;
+      const d = u * u * u;
+      push(
+        a * exitX + b * c1x + c * c2x + d * nextX,
+        a * exitY + b * c1y + c * c2y + d * nextY,
+        sweepWidth
+      );
+    }
+
+    const perArm = points.length;
+    const allPoints = [];
+    const allWidths = [];
+    for (let arm = 0; arm < arms; arm++) {
+      const spinAngle = (arm / arms) * TAU;
+      const cos = Math.cos(spinAngle);
+      const sin = Math.sin(spinAngle);
+      for (let k = 0; k < perArm; k++) {
+        const px = points[k][0] - centerX;
+        const py = points[k][1] - centerY;
+        allPoints.push([
+          centerX + px * cos - py * sin,
+          centerY + px * sin + py * cos
+        ]);
+        allWidths.push(widths[k]);
+      }
+    }
+    // Start on the crest of an outer sweep so the grid sits on a clean arc.
+    let start = coilSteps;
+    let crest = -1;
+    for (let k = coilSteps; k < perArm; k++) {
+      const radius = Math.hypot(points[k][0] - centerX, points[k][1] - centerY);
+      if (radius > crest) {
+        crest = radius;
+        start = k;
+      }
+    }
+    return {
+      controlPoints: allPoints.slice(start).concat(allPoints.slice(0, start)),
+      widths: allWidths.slice(start).concat(allWidths.slice(0, start))
+    };
+  }
+
+  const kaleidoscope = (() => {
+    const layout = kaleidoscopeLayout({});
+    return {
+      id: 'kaleidoscope',
+      name: 'Kaleidoscope',
+      camera: 'follow',
+      cameraSpan: 640,
+      maxSeconds: 30,
+      width: 56,
+      widths: layout.widths,
+      samplesPerSegment: 8,
+      controlPoints: layout.controlPoints,
+      bales: []
+    };
+  })();
 
   const hairball = {
     id: 'hairball',
@@ -382,7 +492,7 @@
     narrows,
     baleRun,
     twistedSnake,
-    intestine,
+    kaleidoscope,
     hairball,
     maelstrom,
     mountainPass

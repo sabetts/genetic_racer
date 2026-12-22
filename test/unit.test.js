@@ -343,6 +343,76 @@ test('track definitions build with variable widths and bales', () => {  const R 
   assert.ok(hit > 0 && hit < 95, `bale ray ${hit}`);
 });
 
+test('kaleidoscope track coils with six-fold symmetry and clear lanes', () => {
+  const R = loadRacer();
+  const def = R.getTrackDef('kaleidoscope');
+  assert.ok(def, 'kaleidoscope track definition exists');
+  assert.equal(def.name, 'Kaleidoscope');
+  assert.equal(def.widths.length, def.controlPoints.length);
+
+  const points = def.controlPoints;
+  let cx = 0;
+  let cy = 0;
+  for (const [x, y] of points) {
+    cx += x;
+    cy += y;
+  }
+  cx /= points.length;
+  cy /= points.length;
+
+  const lookup = new Map();
+  for (let i = 0; i < points.length; i++) {
+    const key = `${points[i][0].toFixed(2)},${points[i][1].toFixed(2)}`;
+    lookup.set(key, def.widths[i]);
+  }
+  const turn = (Math.PI * 2) / 6;
+  const cos = Math.cos(turn);
+  const sin = Math.sin(turn);
+  for (let i = 0; i < points.length; i++) {
+    const x = cx + (points[i][0] - cx) * cos - (points[i][1] - cy) * sin;
+    const y = cy + (points[i][0] - cx) * sin + (points[i][1] - cy) * cos;
+    const key = `${x.toFixed(2)},${y.toFixed(2)}`;
+    assert.ok(lookup.has(key), `control point ${i} lacks a 60-degree rotation mate`);
+    assert.equal(lookup.get(key), def.widths[i]);
+  }
+
+  const track = R.buildTrack(def);
+  assert.ok(track.totalLength > 6000 && track.totalLength < 6500, `length ${track.totalLength}`);
+  assert.ok(track.minWidth >= 50 && track.maxWidth <= 66);
+  const spanX = track.bounds.maxX - track.bounds.minX;
+  const spanY = track.bounds.maxY - track.bounds.minY;
+  assert.ok(spanX > 1000 && spanX < 1300 && spanY > 1000 && spanY < 1300);
+
+  // Check that non-neighbouring parts of the ribbon never get close enough
+  // for their walls to overlap or pinch off a lane.
+  const cellSize = 80;
+  const stride = 4;
+  const grid = new Map();
+  let minClearance = Infinity;
+  for (let i = 0; i < track.count; i += stride) {
+    const gx = Math.floor(track.cx[i] / cellSize);
+    const gy = Math.floor(track.cy[i] / cellSize);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        const bucket = grid.get(`${gx + dx},${gy + dy}`);
+        if (!bucket) continue;
+        for (const k of bucket) {
+          const steps = Math.abs(i - k);
+          const arc = (Math.min(steps, track.count - steps) / track.count) * track.totalLength;
+          if (arc < 240) continue;
+          const dist = Math.hypot(track.cx[i] - track.cx[k], track.cy[i] - track.cy[k]);
+          const clearance = dist - track.halfWidths[i] - track.halfWidths[k];
+          if (clearance < minClearance) minClearance = clearance;
+        }
+      }
+    }
+    const key = `${gx},${gy}`;
+    if (!grid.has(key)) grid.set(key, []);
+    grid.get(key).push(i);
+  }
+  assert.ok(minClearance > 4, `minimum wall clearance ${minClearance}`);
+});
+
 test('evolver seeds from provided genomes with pad and truncate', () => {
   const { Racer, config, track } = setup();
   const sizes = Racer.nn.layerSizes(config);
