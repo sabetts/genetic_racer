@@ -45,12 +45,53 @@
       return Math.max(width / Math.max(1, size.width), height / Math.max(1, size.height));
     },
 
-    fitScale(bounds, width, height, padding, rotation) {
+    insets(insets) {
+      const read = (key) => {
+        const value = insets && insets[key];
+        return Number.isFinite(value) && value > 0 ? value : 0;
+      };
+      return {
+        top: read('top'),
+        right: read('right'),
+        bottom: read('bottom'),
+        left: read('left')
+      };
+    },
+
+    fitScale(bounds, width, height, padding, rotation, insets) {
       const size = viewGeometry.rotatedSize(bounds, rotation);
+      const extra = viewGeometry.insets(insets);
       return Math.min(
-        (width - padding * 2) / Math.max(1, size.width),
-        (height - padding * 2) / Math.max(1, size.height)
+        (width - padding * 2 - extra.left - extra.right) / Math.max(1, size.width),
+        (height - padding * 2 - extra.top - extra.bottom) / Math.max(1, size.height)
       );
+    },
+
+    fitFrame(bounds, width, height, padding, rotation, insets) {
+      const extra = viewGeometry.insets(insets);
+      const availableW = Math.max(1, width - padding * 2 - extra.left - extra.right);
+      const availableH = Math.max(1, height - padding * 2 - extra.top - extra.bottom);
+      const size = viewGeometry.rotatedSize(bounds, rotation);
+      const scale = Math.max(
+        0.0001,
+        Math.min(
+          availableW / Math.max(1, size.width),
+          availableH / Math.max(1, size.height)
+        )
+      );
+      const safeCenterX = padding + extra.left + availableW / 2;
+      const safeCenterY = padding + extra.top + availableH / 2;
+      const offsetX = (safeCenterX - width / 2) / scale;
+      const offsetY = (safeCenterY - height / 2) / scale;
+      const cos = Math.cos(rotation || 0);
+      const sin = Math.sin(rotation || 0);
+      const worldOffsetX = offsetX * cos + offsetY * sin;
+      const worldOffsetY = -offsetX * sin + offsetY * cos;
+      return {
+        scale,
+        centerX: (bounds.minX + bounds.maxX) / 2 - worldOffsetX,
+        centerY: (bounds.minY + bounds.maxY) / 2 - worldOffsetY
+      };
     },
 
     signedQuarterTurn(startHeading, width, height) {
@@ -138,6 +179,7 @@
   function createRenderer(canvas, config) {
     const ctx = canvas.getContext('2d', { alpha: false });
     const hudPanel = typeof document !== 'undefined' ? document.getElementById('hud') : null;
+    const controlsPanel = typeof document !== 'undefined' ? document.getElementById('controls') : null;
     const compactMedia =
       typeof window !== 'undefined' && window.matchMedia
         ? window.matchMedia('(max-width: 860px), (pointer: coarse) and (max-width: 1366px)')
@@ -169,6 +211,7 @@
       viewW: 0,
       viewH: 0,
       padding: 0,
+      fitInsets: { top: 0, right: 0, bottom: 0, left: 0 },
       track: null
     };
     let lastStats = { carsDrawn: 0, width: 0, height: 0, scale: 1 };
@@ -187,14 +230,48 @@
       return Math.max(6, Math.min(base, Math.min(cssWidth, cssHeight) * 0.08));
     }
 
-    function fitTarget(track, bounds, rotation, padding) {
-      const centerX = (bounds.minX + bounds.maxX) / 2;
-      const centerY = (bounds.minY + bounds.maxY) / 2;
-      const scale = Math.max(
-        0.0001,
-        viewGeometry.fitScale(bounds, cssWidth, cssHeight, padding, rotation)
+    function desktopFitInsets() {
+      if (!controlsPanel || !controlsPanel.getBoundingClientRect) {
+        return { top: 0, right: 0, bottom: 0, left: 0 };
+      }
+      const compact = compactMedia ? compactMedia.matches : cssWidth <= 860 || cssHeight <= 500;
+      if (compact || controlsPanel.offsetParent === null) {
+        return { top: 0, right: 0, bottom: 0, left: 0, _measured: false };
+      }
+      const rect = controlsPanel.getBoundingClientRect();
+      if (!(rect.width > 0) || !(rect.height > 0)) {
+        return { top: 0, right: 0, bottom: 0, left: 0, _measured: false };
+      }
+      const canvasRect = canvas.getBoundingClientRect();
+      const controlsTop = rect.top - canvasRect.top;
+      if (!(controlsTop > 0) || controlsTop >= cssHeight) {
+        return { top: 0, right: 0, bottom: 0, left: 0, _measured: false };
+      }
+      const gap =
+        config.render.fitDockGap != null ? Math.max(0, config.render.fitDockGap) : 8;
+      const padding = fitPadding();
+      const extraBottom = Math.max(0, cssHeight - (controlsTop - gap) - padding);
+      const maxExtra = Math.max(0, cssHeight - padding * 2 - 96);
+      const bottom = Math.min(extraBottom, maxExtra);
+      return {
+        top: 0,
+        right: 0,
+        bottom: Math.round(bottom * 1000) / 1000,
+        left: 0,
+        _measured: true
+      };
+    }
+
+    function fitTarget(track, bounds, rotation, padding, insets) {
+      const frame = viewGeometry.fitFrame(
+        bounds,
+        cssWidth,
+        cssHeight,
+        padding,
+        rotation,
+        insets
       );
-      return { mode: 'fit', centerX, centerY, scale };
+      return { mode: 'fit', centerX: frame.centerX, centerY: frame.centerY, scale: frame.scale };
     }
 
     function followCenter(x, y, scale, bounds, rotation, padding) {
@@ -317,11 +394,23 @@
         camera.rotation,
         camera.track === track
       );
+      const measuredInsets =
+        mode === 'fit' ? desktopFitInsets() : { top: 0, right: 0, bottom: 0, left: 0 };
+      const insets = measuredInsets;
+      const previousInsets = camera.fitInsets || { top: 0, right: 0, bottom: 0, left: 0 };
+      const insetsChanged =
+        mode === 'fit' &&
+        camera.mode === 'fit' &&
+        (Math.abs((previousInsets.bottom || 0) - insets.bottom) > 0.01 ||
+          Math.abs((previousInsets.top || 0) - insets.top) > 0.01 ||
+          Math.abs((previousInsets.left || 0) - insets.left) > 0.01 ||
+          Math.abs((previousInsets.right || 0) - insets.right) > 0.01);
       const layoutChanged =
         camera.track !== track ||
         Math.abs(camera.viewW - cssWidth) > 0.01 ||
         Math.abs(camera.viewH - cssHeight) > 0.01 ||
-        Math.abs(camera.rotation - rotation) > 0.0001;
+        Math.abs(camera.rotation - rotation) > 0.0001 ||
+        insetsChanged;
       camera.track = track;
       camera.viewX = 0;
       camera.viewY = 0;
@@ -329,9 +418,17 @@
       camera.viewH = cssHeight;
       camera.padding = padding;
       camera.rotation = rotation;
+      if (mode === 'fit') {
+        camera.fitInsets = {
+          top: insets.top,
+          right: insets.right,
+          bottom: insets.bottom,
+          left: insets.left
+        };
+      }
       const target =
         mode === 'fit'
-          ? fitTarget(track, bounds, rotation, padding)
+          ? fitTarget(track, bounds, rotation, padding, camera.fitInsets)
           : followTarget(track, state, layoutChanged, bounds, rotation, padding);
 
       if (state.runToken != null && state.runToken !== camera.runToken) {
@@ -722,7 +819,13 @@
           viewY: camera.viewY,
           viewW: camera.viewW,
           viewH: camera.viewH,
-          padding: camera.padding
+          padding: camera.padding,
+          insets: {
+            top: camera.fitInsets.top,
+            right: camera.fitInsets.right,
+            bottom: camera.fitInsets.bottom,
+            left: camera.fitInsets.left
+          }
         }
       };
       return lastStats;

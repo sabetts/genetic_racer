@@ -67,6 +67,7 @@
       logicalHeight: 800,
       padding: 52,
       compactPadding: 12,
+      fitDockGap: 8,
       trackEdgeWidth: 8,
       cameraLookAhead: 90,
       cameraFollowLookAheadFraction: 0.16,

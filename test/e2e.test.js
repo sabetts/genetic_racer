@@ -2033,6 +2033,115 @@ test('tune panel fits tall screens and keeps values clear of the scrollbar', { t
   assert.deepEqual(short.errors, []);
 });
 
+test('desktop fit keeps every track clear of the bottom controls dock', { timeout: 120000 }, async () => {
+  const tracks = [
+    'circuit',
+    'grand-loop',
+    'narrows',
+    'bale-run',
+    'twisted-snake',
+    'kaleidoscope',
+    'hairball',
+    'maelstrom',
+    'mountain-pass'
+  ];
+  for (const size of [
+    { width: 1280, height: 800 },
+    { width: 1440, height: 900 },
+    { width: 900, height: 800 }
+  ]) {
+    const page = await browser.newPage({ viewport: size });
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.stack || error.message));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    await page.goto(`${baseUrl}/dist/dev.html?mode=headless&ui=1&brain=0`, { waitUntil: 'load' });
+    await page.waitForFunction(() => window.Racer && window.Racer.ready);
+
+    const measures = await page.evaluate((ids) => {
+      const results = [];
+      for (const id of ids) {
+        const h = Racer.harness;
+        h.setTrackById(id, { cameraMode: 'fit' });
+        h.setCameraMode('fit');
+        Racer.refreshView();
+        const stats = Racer.renderer.stats;
+        const controls = document.getElementById('controls').getBoundingClientRect();
+        results.push({
+          id,
+          framing: stats.framing,
+          padding: stats.camera.padding,
+          insets: stats.camera.insets,
+          rotation: stats.camera.rotation,
+          controlsTop: controls.top,
+          controlsHeight: controls.height,
+          gap: Racer.config.render.fitDockGap
+        });
+      }
+      return results;
+    }, tracks);
+
+    for (const item of measures) {
+      assert.ok(item.insets.bottom > 0, `${size.width}x${size.height} ${item.id}: expected dock inset`);
+      assert.ok(
+        item.framing.minY >= item.padding - 0.5,
+        `${size.width}x${size.height} ${item.id}: top padding ${item.framing.minY}`
+      );
+      assert.ok(
+        item.framing.minX >= item.padding - 0.5 &&
+          item.framing.maxX <= size.width - item.padding + 0.5,
+        `${size.width}x${size.height} ${item.id}: side bounds`
+      );
+      assert.ok(
+        item.framing.maxY <= item.controlsTop - item.gap + 0.5,
+        `${size.width}x${size.height} ${item.id}: track bottom ${item.framing.maxY} under dock ${item.controlsTop}`
+      );
+      assert.ok(
+        Math.abs((item.framing.minX + item.framing.maxX) / 2 - size.width / 2) <= 1,
+        `${size.width}x${size.height} ${item.id}: should remain horizontally centered`
+      );
+    }
+
+    if (size.width === 900) {
+      const before = measures.find((item) => item.id === 'maelstrom');
+      await page.keyboard.press('m');
+      await page.evaluate(() => {
+        Racer.harness.setTrackById('maelstrom', { cameraMode: 'fit' });
+        Racer.harness.setCameraMode('fit');
+        Racer.refreshView();
+      });
+      const after = await page.evaluate(() => {
+        const stats = Racer.renderer.stats;
+        const controls = document.getElementById('controls').getBoundingClientRect();
+        return {
+          framing: stats.framing,
+          inset: stats.camera.insets.bottom,
+          controlsTop: controls.top,
+          controlsHeight: controls.height,
+          gap: Racer.config.render.fitDockGap,
+          mapDisplay: getComputedStyle(document.getElementById('mapPanel')).display
+        };
+      });
+      assert.equal(after.mapDisplay, 'none');
+      assert.ok(after.controlsHeight <= before.controlsHeight);
+      assert.ok(after.framing.maxY <= after.controlsTop - after.gap + 0.5);
+      assert.ok(after.inset <= before.insets.bottom + 0.5);
+    }
+
+    if (size.width === 1280) {
+      await page.evaluate(() => {
+        Racer.harness.setTrackById('maelstrom', { cameraMode: 'fit' });
+        Racer.harness.setCameraMode('fit');
+        Racer.refreshView();
+      });
+      await page.screenshot({ path: path.join(ARTIFACTS, 'e2e-fit-desktop-maelstrom.png') });
+    }
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+});
+
 test('switching between compact and desktop layouts resets panels and reflows the canvas', async () => {
   const { page, errors } = await openPage('?mode=headless&ui=1&brain=0');
   await page.waitForTimeout(150);

@@ -789,3 +789,50 @@ test('live sim and car tuning applies without restarting the episode', () => {
   episode.tick(30);
   assert.ok(car.speed <= 200 + 1e-6);
 });
+
+test('fit geometry supports asymmetric UI insets and rotation', () => {
+  const Racer = loadRacer();
+  const geometry = Racer.viewGeometry;
+  const bounds = { minX: 0, minY: 0, maxX: 1000, maxY: 600 };
+  const width = 800;
+  const height = 600;
+  const padding = 52;
+  const insets = { top: 0, right: 0, bottom: 40, left: 0 };
+  const frame = geometry.fitFrame(bounds, width, height, padding, 0, insets);
+  const camera = {
+    centerX: frame.centerX,
+    centerY: frame.centerY,
+    scale: frame.scale,
+    rotation: 0,
+    viewX: 0,
+    viewY: 0,
+    viewW: width,
+    viewH: height
+  };
+  const projected = geometry.projectBounds(bounds, camera);
+  assert.ok(Math.abs((projected.minX + projected.maxX) / 2 - width / 2) < 1e-6);
+  assert.ok(Math.abs((projected.minY + projected.maxY) / 2 - 280) < 1e-6);
+  assert.ok(projected.minY >= padding - 1e-6);
+  assert.ok(projected.maxY <= height - padding - insets.bottom + 1e-6);
+  assert.ok(Math.abs(projected.minY - 71.2) < 1e-6);
+  assert.ok(Math.abs(projected.maxY - 488.8) < 1e-6);
+
+  const rotatedFrame = geometry.fitFrame(bounds, width, height, padding, Math.PI / 2, insets);
+  const rotatedCamera = Object.assign({}, camera, {
+    centerX: rotatedFrame.centerX,
+    centerY: rotatedFrame.centerY,
+    scale: rotatedFrame.scale,
+    rotation: Math.PI / 2
+  });
+  const rotatedProjected = geometry.projectBounds(bounds, rotatedCamera);
+  assert.ok(Math.abs((rotatedProjected.minX + rotatedProjected.maxX) / 2 - width / 2) < 1e-6);
+  assert.ok(rotatedProjected.minY >= padding - 1e-6);
+  assert.ok(rotatedProjected.maxY <= height - padding - insets.bottom + 1e-6);
+  assert.ok(Math.abs(rotatedProjected.minY - padding) < 1e-6);
+  assert.ok(Math.abs(rotatedProjected.maxY - (height - padding - insets.bottom)) < 1e-6);
+
+  const plain = geometry.fitFrame(bounds, width, height, padding, 0);
+  assert.ok(Math.abs(plain.centerX - 500) < 1e-6);
+  assert.ok(Math.abs(plain.centerY - 300) < 1e-6);
+  assert.ok(Math.abs(plain.scale - geometry.fitScale(bounds, width, height, padding, 0)) < 1e-9);
+});
