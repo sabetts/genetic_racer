@@ -64,6 +64,10 @@ input {
   order: 20;
 }
 
+#btnTune {
+  order: 21;
+}
+
 .mobile-only {
   display: none !important;
 }
@@ -696,7 +700,8 @@ body.headless.tune-open #tunePanel {
     padding-left: 6px;
   }
 
-  #btnBrain {
+  #btnBrain,
+  #btnTune {
     order: 0;
   }
 

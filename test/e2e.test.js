@@ -1709,7 +1709,10 @@ test('tune panel edits live parameters and restarts only on shape changes', { ti
       body: (() => {
         const body = document.getElementById('tuneBody');
         return { client: body.clientHeight, scroll: body.scrollHeight };
-      })()
+      })(),
+      buttonOrder: Array.from(document.querySelectorAll('.control-views button'))
+        .filter((node) => getComputedStyle(node).display !== 'none')
+        .map((node) => node.id)
     };
   });
   assert.match(state.bodyClass, /\btune-open\b/);
@@ -1729,6 +1732,7 @@ test('tune panel edits live parameters and restarts only on shape changes', { ti
   assert.equal(state.inputGrids, 1, 'all input toggles should share one grid');
   assert.equal(state.inputGridToggles, 11);
   assert.equal(state.missingTips, 0, 'every control should have an explanatory tooltip');
+  assert.deepEqual(state.buttonOrder.slice(-2), ['btnBrain', 'btnTune'], 'Tune should sit next to Network');
   assert.match(state.populationTip, /cars evaluated each generation/i);
   assert.ok(state.body.scroll <= state.body.client + 0.5, `panel should fit at 1280x800: ${state.body.scroll} > ${state.body.client}`);
   await page.screenshot({ path: path.join(ARTIFACTS, 'e2e-tune-desktop.png') });
@@ -1913,6 +1917,21 @@ test('compact tune sheet is touch friendly, exclusive, and dismissible', { timeo
   for (const target of state.targets) {
     assert.ok(target.width >= 44 && target.height >= 44, `${target.id} too small: ${target.width}x${target.height}`);
   }
+  const adjacency = await page.evaluate(() => {
+    const brain = document.getElementById('btnBrain').getBoundingClientRect();
+    const tune = document.getElementById('btnTune').getBoundingClientRect();
+    const map = document.getElementById('btnMap').getBoundingClientRect();
+    return {
+      order: Array.from(document.querySelectorAll('.control-views button')).map((node) => node.id),
+      sameRow: Math.abs(brain.top - tune.top) < 1,
+      toRight: tune.left >= brain.right - 1,
+      mapBefore: map.right <= brain.left + 1
+    };
+  });
+  assert.deepEqual(adjacency.order, ['btnCamera', 'btnMap', 'btnBrain', 'btnTune', 'btnMore']);
+  assert.equal(adjacency.sameRow, true);
+  assert.equal(adjacency.toRight, true);
+  assert.equal(adjacency.mapBefore, true);
   await page.screenshot({ path: path.join(ARTIFACTS, 'e2e-mobile-tune.png') });
 
   await page.tap('#btnTuneClose');
