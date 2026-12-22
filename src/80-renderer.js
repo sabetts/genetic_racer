@@ -40,6 +40,11 @@
       return { width: bw * c + bh * s, height: bw * s + bh * c };
     },
 
+    coverScale(bounds, width, height, rotation) {
+      const size = viewGeometry.rotatedSize(bounds, rotation);
+      return Math.max(width / Math.max(1, size.width), height / Math.max(1, size.height));
+    },
+
     fitScale(bounds, width, height, padding, rotation) {
       const size = viewGeometry.rotatedSize(bounds, rotation);
       return Math.min(
@@ -98,6 +103,35 @@
         }
       }
       return { minX, minY, maxX, maxY };
+    },
+
+    centerLimits(bounds, scale, width, height, rotation) {
+      const safeScale = Math.max(0.0001, scale);
+      const cos = Math.abs(Math.cos(rotation || 0));
+      const sin = Math.abs(Math.sin(rotation || 0));
+      const screenHalfW = width / (2 * safeScale);
+      const screenHalfH = height / (2 * safeScale);
+      const halfWorldX = cos * screenHalfW + sin * screenHalfH;
+      const halfWorldY = sin * screenHalfW + cos * screenHalfH;
+      const axis = (min, max, half) => {
+        const low = min + half;
+        const high = max - half;
+        if (low <= high) return { min: low, max: high };
+        const center = (min + max) / 2;
+        return { min: center, max: center };
+      };
+      return {
+        x: axis(bounds.minX, bounds.maxX, halfWorldX),
+        y: axis(bounds.minY, bounds.maxY, halfWorldY)
+      };
+    },
+
+    clampCenter(x, y, bounds, scale, width, height, rotation) {
+      const limits = viewGeometry.centerLimits(bounds, scale, width, height, rotation);
+      return {
+        x: clamp(x, limits.x.min, limits.x.max),
+        y: clamp(y, limits.y.min, limits.y.max)
+      };
     }
   };
 
@@ -163,14 +197,34 @@
       return { mode: 'fit', centerX, centerY, scale };
     }
 
-    function followTarget(track, state, layoutChanged) {
+    function followCenter(x, y, scale, bounds, rotation) {
+      const center = viewGeometry.clampCenter(
+        x,
+        y,
+        bounds,
+        scale,
+        cssWidth,
+        cssHeight,
+        rotation
+      );
+      return {
+        mode: 'follow',
+        centerX: center.x,
+        centerY: center.y,
+        scale
+      };
+    }
+
+    function followTarget(track, state, layoutChanged, bounds, rotation) {
       const leaderIndex =
         state.leaderIndex != null && state.leaderIndex >= 0
           ? state.leaderIndex
           : state.bestIndex;
       const car = state.cars && leaderIndex >= 0 ? state.cars[leaderIndex] : null;
       const span = track.cameraSpan || 700;
-      const scale = Math.min(cssWidth, cssHeight) / span;
+      const baseScale = Math.min(cssWidth, cssHeight) / span;
+      const coverScale = viewGeometry.coverScale(bounds, cssWidth, cssHeight, rotation) * 1.005;
+      const scale = Math.max(baseScale, coverScale);
       const fraction =
         config.render.cameraFollowLookAheadFraction != null
           ? config.render.cameraFollowLookAheadFraction
@@ -187,24 +241,26 @@
           };
         }
         const look = Math.min(config.render.cameraLookAhead, maxLook);
-        return {
-          mode: 'follow',
-          centerX: track.startX + Math.cos(track.startHeading) * look,
-          centerY: track.startY + Math.sin(track.startHeading) * look,
-          scale
-        };
+        return followCenter(
+          track.startX + Math.cos(track.startHeading) * look,
+          track.startY + Math.sin(track.startHeading) * look,
+          scale,
+          bounds,
+          rotation
+        );
       }
 
       const look = Math.min(
         config.render.cameraLookAhead * 0.55 + car.speed * 0.28,
         maxLook
       );
-      return {
-        mode: 'follow',
-        centerX: car.x + Math.cos(car.heading) * look,
-        centerY: car.y + Math.sin(car.heading) * look,
-        scale
-      };
+      return followCenter(
+        car.x + Math.cos(car.heading) * look,
+        car.y + Math.sin(car.heading) * look,
+        scale,
+        bounds,
+        rotation
+      );
     }
 
     function updateCameraTransform() {
@@ -268,7 +324,7 @@
       const target =
         mode === 'fit'
           ? fitTarget(track, bounds, rotation, padding)
-          : followTarget(track, state, layoutChanged);
+          : followTarget(track, state, layoutChanged, bounds, rotation);
 
       if (state.runToken != null && state.runToken !== camera.runToken) {
         camera.runToken = state.runToken;
@@ -311,6 +367,26 @@
 
         const zoomBlend = 1 - Math.exp(-config.render.cameraZoomRate * dt);
         camera.scale += (target.scale - camera.scale) * zoomBlend;
+      }
+
+      if (mode === 'follow') {
+        const clamped = viewGeometry.clampCenter(
+          camera.centerX,
+          camera.centerY,
+          bounds,
+          camera.scale,
+          camera.viewW,
+          camera.viewH,
+          camera.rotation
+        );
+        if (Math.abs(clamped.x - camera.centerX) > 1e-9) {
+          camera.centerX = clamped.x;
+          camera.velX = 0;
+        }
+        if (Math.abs(clamped.y - camera.centerY) > 1e-9) {
+          camera.centerY = clamped.y;
+          camera.velY = 0;
+        }
       }
 
       if (camera.recenter > 0 && dt > 0) camera.recenter = Math.max(0, camera.recenter - dt);

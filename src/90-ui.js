@@ -10,6 +10,7 @@
   const COMPACT_QUERY = '(max-width: 860px), (pointer: coarse) and (max-width: 1366px)';
   const compactQuery = window.matchMedia(COMPACT_QUERY);
   const isCompact = () => compactQuery.matches;
+  const root = document.documentElement;
 
   const config = Racer.config;
   const canvas = document.getElementById('stage');
@@ -89,6 +90,9 @@
   let moreOpen = false;
   let lastBrainMetaKey = '';
   let popStatusTimer = 0;
+  let syncedViewportHeight = 0;
+  let syncedViewportTop = 0;
+  let viewportSyncFrame = 0;
 
   function fmtDistance(px) {
     return `${Math.round(px)} px`;
@@ -548,9 +552,44 @@
 
   Racer.refreshView = refreshView;
 
+  function syncViewportMetrics() {
+    const viewport = window.visualViewport;
+    const height = Math.max(
+      1,
+      viewport && viewport.height > 0 ? viewport.height : window.innerHeight
+    );
+    const top = Math.max(0, viewport && viewport.offsetTop ? viewport.offsetTop : 0);
+    if (
+      Math.abs(height - syncedViewportHeight) < 0.1 &&
+      Math.abs(top - syncedViewportTop) < 0.1
+    ) {
+      return false;
+    }
+    syncedViewportHeight = height;
+    syncedViewportTop = top;
+    root.style.setProperty('--app-height', `${height}px`);
+    root.style.setProperty('--app-top', `${top}px`);
+    return true;
+  }
+
+  function refreshViewportMetrics() {
+    syncViewportMetrics();
+    syncDockMetrics();
+    renderer.resize();
+    if (headless && Racer.ready) refreshView();
+  }
+
+  function scheduleViewportSync() {
+    if (viewportSyncFrame) return;
+    viewportSyncFrame = window.requestAnimationFrame(() => {
+      viewportSyncFrame = 0;
+      refreshViewportMetrics();
+    });
+  }
+
   function syncDockMetrics() {
     const height = Math.ceil(controls.getBoundingClientRect().height);
-    document.documentElement.style.setProperty('--mobile-dock-height', `${height}px`);
+    root.style.setProperty('--mobile-dock-height', `${height}px`);
   }
 
   function handleStageResize() {
@@ -576,11 +615,11 @@
     new ResizeObserver(syncDockMetrics).observe(controls);
   }
   if (window.visualViewport) {
-    window.visualViewport.addEventListener('resize', () => {
-      syncDockMetrics();
-      renderer.resize();
-    });
+    window.visualViewport.addEventListener('resize', scheduleViewportSync);
+    window.visualViewport.addEventListener('scroll', scheduleViewportSync);
   }
+  window.addEventListener('resize', scheduleViewportSync);
+  window.addEventListener('orientationchange', scheduleViewportSync);
   if (compactQuery.addEventListener) compactQuery.addEventListener('change', onLayoutModeChange);
   else if (compactQuery.addListener) compactQuery.addListener(onLayoutModeChange);
 
@@ -595,6 +634,8 @@
   buildTimeOptions();
   applyLapSetting(ui.lapLimit.value);
   harness.resetEvolution(config.seed);
+  syncViewportMetrics();
+  renderer.resize();
   document.body.classList.add('ready');
   setBrainOpen(brainOpen);
   setMapOpen(mapOpen);

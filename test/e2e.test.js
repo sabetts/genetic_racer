@@ -607,18 +607,29 @@ test('large track follows the leading car with fit/follow camera', { timeout: 12
     const h = Racer.harness;
     const camera = Racer.renderer.stats.camera;
     const leader = h.state.cars[h.state.leaderIndex];
+    const bounds = Racer.viewGeometry.visualBounds(h.track, h.config.render.trackEdgeWidth);
     return {
       before,
       after: { x: camera.centerX, y: camera.centerY },
       leader: { x: leader.x, y: leader.y },
-      offset: Math.hypot(camera.centerX - leader.x, camera.centerY - leader.y)
+      screen: Racer.renderer.project(leader.x, leader.y),
+      limits: Racer.viewGeometry.centerLimits(
+        bounds,
+        camera.scale,
+        camera.viewW,
+        camera.viewH,
+        camera.rotation
+      )
     };
   });
   assert.ok(
     Math.hypot(moved.after.x - moved.before.x, moved.after.y - moved.before.y) > 50,
     'camera should move with the leader'
   );
-  assert.ok(moved.offset < 260, `follow offset ${moved.offset}`);
+  assert.ok(moved.after.x >= moved.limits.x.min - 1 && moved.after.x <= moved.limits.x.max + 1);
+  assert.ok(moved.after.y >= moved.limits.y.min - 1 && moved.after.y <= moved.limits.y.max + 1);
+  assert.ok(moved.screen.x >= 0 && moved.screen.x <= 1280);
+  assert.ok(moved.screen.y >= 0 && moved.screen.y <= 800);
 
   await page.keyboard.press('c');
   const fit = await page.evaluate(() => {
@@ -657,12 +668,13 @@ test('large track follows the leading car with fit/follow camera', { timeout: 12
     return {
       mode: h.state.cameraMode,
       panning: camera.panning,
-      offset: Math.hypot(camera.centerX - leader.x, camera.centerY - leader.y)
+      screen: Racer.renderer.project(leader.x, leader.y)
     };
   });
   assert.equal(snappedBack.mode, 'follow');
   assert.equal(snappedBack.panning, false);
-  assert.ok(snappedBack.offset < 260);
+  assert.ok(snappedBack.screen.x >= 0 && snappedBack.screen.x <= 1280);
+  assert.ok(snappedBack.screen.y >= 0 && snappedBack.screen.y <= 800);
 
   assert.deepEqual(errors, []);
   await page.close();
@@ -857,7 +869,9 @@ test('camera follow smoothing changes panning and the old slider is gone', { tim
       Racer.refreshView();
       const before = Racer.renderer.stats.camera;
       const leader = h.state.cars[h.state.leaderIndex];
-      leader.x += 400;
+      const bounds = h.getTrackInfo().bounds;
+      leader.x = (bounds.minX + bounds.maxX) / 2;
+      leader.y = (bounds.minY + bounds.maxY) / 2;
       h.render({ dtSim: 1 / 60, dtReal: 1 / 60 });
       const after = Racer.renderer.stats.camera;
       return Math.hypot(after.centerX - before.centerX, after.centerY - before.centerY);
@@ -1390,26 +1404,18 @@ test('mobile fit and follow share the rotated stage framing', async () => {
     const follow = snapshot();
     const leader = h.state.cars[h.state.leaderIndex];
     const point = Racer.renderer.project(leader.x, leader.y);
-    const offset = Math.hypot(
-      point.x - (follow.viewW / 2),
-      point.y - (follow.viewH / 2)
-    );
-    return {
-      fit,
-      follow,
-      offset,
-      limit: Math.min(follow.viewW, follow.viewH) * 0.16 + 1
-    };
+    return { fit, follow, point };
   });
 
   assert.equal(portrait.fit.mode, 'fit');
   assert.equal(portrait.follow.mode, 'follow');
   assert.ok(Math.abs(Math.abs(portrait.fit.rotation) - Math.PI / 2) < 0.01);
   assert.equal(portrait.follow.rotation, portrait.fit.rotation);
-  assert.ok(
-    portrait.offset <= portrait.limit,
-    `portrait follow offset: ${portrait.offset} limit ${portrait.limit}`
-  );
+  assert.ok(portrait.point.x >= 0 && portrait.point.x <= portrait.follow.viewW);
+  assert.ok(portrait.point.y >= 0 && portrait.point.y <= portrait.follow.viewH);
+  const ff = portrait.follow.framing;
+  assert.ok(ff.minX <= 0.5 && ff.maxX >= portrait.follow.viewW - 0.5, 'follow view should stay within track width');
+  assert.ok(ff.minY <= 0.5 && ff.maxY >= portrait.follow.viewH - 0.5, 'follow view should stay within track height');
   const f = portrait.fit.framing;
   assert.ok(Math.abs((f.minX + f.maxX) / 2 - portrait.fit.viewW / 2) <= 1);
   assert.ok(Math.abs((f.minY + f.maxY) / 2 - portrait.fit.viewH / 2) <= 1);
@@ -1436,7 +1442,7 @@ test('mobile fit and follow share the rotated stage framing', async () => {
     h.setCameraMode('follow');
     Racer.refreshView();
     const point = Racer.renderer.project(leader.x, leader.y);
-    const frame = Racer.renderer.stats.camera;
+    const follow = Racer.renderer.stats;
     return {
       followRotation,
       rotation: camera.rotation,
@@ -1444,10 +1450,10 @@ test('mobile fit and follow share the rotated stage framing', async () => {
       viewW: camera.viewW,
       viewH: camera.viewH,
       framing: stats.framing,
-      followOffset: Math.hypot(
-        point.x - frame.viewW / 2,
-        point.y - frame.viewH / 2
-      )
+      followFraming: follow.framing,
+      followViewW: follow.camera.viewW,
+      followViewH: follow.camera.viewH,
+      followPoint: point
     };
   });
 
@@ -1457,7 +1463,15 @@ test('mobile fit and follow share the rotated stage framing', async () => {
   assert.ok(Math.abs((landscape.framing.minY + landscape.framing.maxY) / 2 - landscape.viewH / 2) <= 1);
   assert.ok(Math.abs(landscape.framing.minY - landscape.padding) <= 1);
   assert.ok(Math.abs(landscape.viewH - landscape.framing.maxY - landscape.padding) <= 1);
-  assert.ok(landscape.followOffset <= Math.min(landscape.viewW, landscape.viewH) * 0.16 + 1);
+  assert.ok(landscape.followPoint.x >= 0 && landscape.followPoint.x <= landscape.followViewW);
+  assert.ok(landscape.followPoint.y >= 0 && landscape.followPoint.y <= landscape.followViewH);
+  assert.ok(
+    landscape.followFraming.minX <= 0.5 &&
+      landscape.followFraming.maxX >= landscape.followViewW - 0.5 &&
+      landscape.followFraming.minY <= 0.5 &&
+      landscape.followFraming.maxY >= landscape.followViewH - 0.5,
+    'landscape follow view should stay within the track bounds'
+  );
 
   assert.deepEqual(errors, []);
   await context.close();
@@ -1675,6 +1689,7 @@ test('switching between compact and desktop layouts resets panels and reflows th
       return {
         compact: matchMedia('(max-width: 860px), (pointer: coarse) and (max-width: 1366px)').matches,
         bodyClass: document.body.className,
+        app: box('app'),
         hud: box('hud'),
         stage: box('stage'),
         controls: box('controls'),
@@ -1685,6 +1700,11 @@ test('switching between compact and desktop layouts resets panels and reflows th
         mapButton: box('btnMap'),
         time: box('selTime'),
         dockHeight: getComputedStyle(document.documentElement).getPropertyValue('--mobile-dock-height'),
+        appHeight: getComputedStyle(document.documentElement).getPropertyValue('--app-height'),
+        visualViewport: {
+          height: window.visualViewport ? window.visualViewport.height : window.innerHeight,
+          offsetTop: window.visualViewport ? window.visualViewport.offsetTop : 0
+        },
         render: {
           width: Racer.renderer.stats.width,
           height: Racer.renderer.stats.height
@@ -1693,7 +1713,20 @@ test('switching between compact and desktop layouts resets panels and reflows th
       };
     });
 
+  const assertViewportFill = (state) => {
+    assert.ok(
+      Math.abs(state.app.height - state.visualViewport.height) <= 1,
+      `app height ${state.app.height} != visual viewport ${state.visualViewport.height}`
+    );
+    assert.ok(
+      Math.abs(parseFloat(state.appHeight) - state.visualViewport.height) <= 1,
+      `app height variable ${state.appHeight} != visual viewport ${state.visualViewport.height}`
+    );
+    assert.ok(Math.abs(state.app.y - state.visualViewport.offsetTop) <= 1);
+  };
+
   const desktop = await measure();
+  assertViewportFill(desktop);
   assert.equal(desktop.compact, false);
   assert.match(desktop.bodyClass, /\bmap-open\b/);
   assert.equal(desktop.map.display, 'block');
@@ -1710,6 +1743,7 @@ test('switching between compact and desktop layouts resets panels and reflows th
   );
   await page.waitForTimeout(100);
   let state = await measure();
+  assertViewportFill(state);
   assert.equal(state.compact, true);
   assert.doesNotMatch(state.bodyClass, /\bmap-open\b/);
   assert.doesNotMatch(state.bodyClass, /\bsheet-open\b/);
@@ -1733,6 +1767,7 @@ test('switching between compact and desktop layouts resets panels and reflows th
   );
   await page.waitForTimeout(100);
   state = await measure();
+  assertViewportFill(state);
   assert.equal(state.compact, true);
   assert.match(state.bodyClass, /\bmore-open\b/, 'rotation within compact should keep the sheet open');
   assert.equal(state.run.display, 'block');
@@ -1749,6 +1784,7 @@ test('switching between compact and desktop layouts resets panels and reflows th
   );
   await page.waitForTimeout(100);
   state = await measure();
+  assertViewportFill(state);
   assert.equal(state.compact, false);
   assert.match(state.bodyClass, /\bmap-open\b/);
   assert.equal(state.map.display, 'block');
@@ -1774,6 +1810,7 @@ test('switching between compact and desktop layouts resets panels and reflows th
   );
   await page.waitForTimeout(100);
   state = await measure();
+  assertViewportFill(state);
   assert.equal(state.compact, true);
   assert.equal(state.brain.display, 'none');
   assert.equal(state.map.display, 'none');

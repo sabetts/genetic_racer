@@ -81,7 +81,13 @@ input {
 
 #app {
   position: fixed;
-  inset: 0;
+  top: var(--app-top, 0px);
+  right: 0;
+  bottom: auto;
+  left: 0;
+  height: 100vh;
+  height: 100dvh;
+  height: var(--app-height, 100dvh);
 }
 
 #stage {
@@ -3352,6 +3358,11 @@ body.headless.brain-open #brainPanel {
       return { width: bw * c + bh * s, height: bw * s + bh * c };
     },
 
+    coverScale(bounds, width, height, rotation) {
+      const size = viewGeometry.rotatedSize(bounds, rotation);
+      return Math.max(width / Math.max(1, size.width), height / Math.max(1, size.height));
+    },
+
     fitScale(bounds, width, height, padding, rotation) {
       const size = viewGeometry.rotatedSize(bounds, rotation);
       return Math.min(
@@ -3410,6 +3421,35 @@ body.headless.brain-open #brainPanel {
         }
       }
       return { minX, minY, maxX, maxY };
+    },
+
+    centerLimits(bounds, scale, width, height, rotation) {
+      const safeScale = Math.max(0.0001, scale);
+      const cos = Math.abs(Math.cos(rotation || 0));
+      const sin = Math.abs(Math.sin(rotation || 0));
+      const screenHalfW = width / (2 * safeScale);
+      const screenHalfH = height / (2 * safeScale);
+      const halfWorldX = cos * screenHalfW + sin * screenHalfH;
+      const halfWorldY = sin * screenHalfW + cos * screenHalfH;
+      const axis = (min, max, half) => {
+        const low = min + half;
+        const high = max - half;
+        if (low <= high) return { min: low, max: high };
+        const center = (min + max) / 2;
+        return { min: center, max: center };
+      };
+      return {
+        x: axis(bounds.minX, bounds.maxX, halfWorldX),
+        y: axis(bounds.minY, bounds.maxY, halfWorldY)
+      };
+    },
+
+    clampCenter(x, y, bounds, scale, width, height, rotation) {
+      const limits = viewGeometry.centerLimits(bounds, scale, width, height, rotation);
+      return {
+        x: clamp(x, limits.x.min, limits.x.max),
+        y: clamp(y, limits.y.min, limits.y.max)
+      };
     }
   };
 
@@ -3475,14 +3515,34 @@ body.headless.brain-open #brainPanel {
       return { mode: 'fit', centerX, centerY, scale };
     }
 
-    function followTarget(track, state, layoutChanged) {
+    function followCenter(x, y, scale, bounds, rotation) {
+      const center = viewGeometry.clampCenter(
+        x,
+        y,
+        bounds,
+        scale,
+        cssWidth,
+        cssHeight,
+        rotation
+      );
+      return {
+        mode: 'follow',
+        centerX: center.x,
+        centerY: center.y,
+        scale
+      };
+    }
+
+    function followTarget(track, state, layoutChanged, bounds, rotation) {
       const leaderIndex =
         state.leaderIndex != null && state.leaderIndex >= 0
           ? state.leaderIndex
           : state.bestIndex;
       const car = state.cars && leaderIndex >= 0 ? state.cars[leaderIndex] : null;
       const span = track.cameraSpan || 700;
-      const scale = Math.min(cssWidth, cssHeight) / span;
+      const baseScale = Math.min(cssWidth, cssHeight) / span;
+      const coverScale = viewGeometry.coverScale(bounds, cssWidth, cssHeight, rotation) * 1.005;
+      const scale = Math.max(baseScale, coverScale);
       const fraction =
         config.render.cameraFollowLookAheadFraction != null
           ? config.render.cameraFollowLookAheadFraction
@@ -3499,24 +3559,26 @@ body.headless.brain-open #brainPanel {
           };
         }
         const look = Math.min(config.render.cameraLookAhead, maxLook);
-        return {
-          mode: 'follow',
-          centerX: track.startX + Math.cos(track.startHeading) * look,
-          centerY: track.startY + Math.sin(track.startHeading) * look,
-          scale
-        };
+        return followCenter(
+          track.startX + Math.cos(track.startHeading) * look,
+          track.startY + Math.sin(track.startHeading) * look,
+          scale,
+          bounds,
+          rotation
+        );
       }
 
       const look = Math.min(
         config.render.cameraLookAhead * 0.55 + car.speed * 0.28,
         maxLook
       );
-      return {
-        mode: 'follow',
-        centerX: car.x + Math.cos(car.heading) * look,
-        centerY: car.y + Math.sin(car.heading) * look,
-        scale
-      };
+      return followCenter(
+        car.x + Math.cos(car.heading) * look,
+        car.y + Math.sin(car.heading) * look,
+        scale,
+        bounds,
+        rotation
+      );
     }
 
     function updateCameraTransform() {
@@ -3580,7 +3642,7 @@ body.headless.brain-open #brainPanel {
       const target =
         mode === 'fit'
           ? fitTarget(track, bounds, rotation, padding)
-          : followTarget(track, state, layoutChanged);
+          : followTarget(track, state, layoutChanged, bounds, rotation);
 
       if (state.runToken != null && state.runToken !== camera.runToken) {
         camera.runToken = state.runToken;
@@ -3623,6 +3685,26 @@ body.headless.brain-open #brainPanel {
 
         const zoomBlend = 1 - Math.exp(-config.render.cameraZoomRate * dt);
         camera.scale += (target.scale - camera.scale) * zoomBlend;
+      }
+
+      if (mode === 'follow') {
+        const clamped = viewGeometry.clampCenter(
+          camera.centerX,
+          camera.centerY,
+          bounds,
+          camera.scale,
+          camera.viewW,
+          camera.viewH,
+          camera.rotation
+        );
+        if (Math.abs(clamped.x - camera.centerX) > 1e-9) {
+          camera.centerX = clamped.x;
+          camera.velX = 0;
+        }
+        if (Math.abs(clamped.y - camera.centerY) > 1e-9) {
+          camera.centerY = clamped.y;
+          camera.velY = 0;
+        }
       }
 
       if (camera.recenter > 0 && dt > 0) camera.recenter = Math.max(0, camera.recenter - dt);
@@ -4453,6 +4535,7 @@ body.headless.brain-open #brainPanel {
   const COMPACT_QUERY = '(max-width: 860px), (pointer: coarse) and (max-width: 1366px)';
   const compactQuery = window.matchMedia(COMPACT_QUERY);
   const isCompact = () => compactQuery.matches;
+  const root = document.documentElement;
 
   const config = Racer.config;
   const canvas = document.getElementById('stage');
@@ -4532,6 +4615,9 @@ body.headless.brain-open #brainPanel {
   let moreOpen = false;
   let lastBrainMetaKey = '';
   let popStatusTimer = 0;
+  let syncedViewportHeight = 0;
+  let syncedViewportTop = 0;
+  let viewportSyncFrame = 0;
 
   function fmtDistance(px) {
     return `${Math.round(px)} px`;
@@ -4991,9 +5077,44 @@ body.headless.brain-open #brainPanel {
 
   Racer.refreshView = refreshView;
 
+  function syncViewportMetrics() {
+    const viewport = window.visualViewport;
+    const height = Math.max(
+      1,
+      viewport && viewport.height > 0 ? viewport.height : window.innerHeight
+    );
+    const top = Math.max(0, viewport && viewport.offsetTop ? viewport.offsetTop : 0);
+    if (
+      Math.abs(height - syncedViewportHeight) < 0.1 &&
+      Math.abs(top - syncedViewportTop) < 0.1
+    ) {
+      return false;
+    }
+    syncedViewportHeight = height;
+    syncedViewportTop = top;
+    root.style.setProperty('--app-height', `${height}px`);
+    root.style.setProperty('--app-top', `${top}px`);
+    return true;
+  }
+
+  function refreshViewportMetrics() {
+    syncViewportMetrics();
+    syncDockMetrics();
+    renderer.resize();
+    if (headless && Racer.ready) refreshView();
+  }
+
+  function scheduleViewportSync() {
+    if (viewportSyncFrame) return;
+    viewportSyncFrame = window.requestAnimationFrame(() => {
+      viewportSyncFrame = 0;
+      refreshViewportMetrics();
+    });
+  }
+
   function syncDockMetrics() {
     const height = Math.ceil(controls.getBoundingClientRect().height);
-    document.documentElement.style.setProperty('--mobile-dock-height', `${height}px`);
+    root.style.setProperty('--mobile-dock-height', `${height}px`);
   }
 
   function handleStageResize() {
@@ -5019,11 +5140,11 @@ body.headless.brain-open #brainPanel {
     new ResizeObserver(syncDockMetrics).observe(controls);
   }
   if (window.visualViewport) {
-    window.visualViewport.addEventListener('resize', () => {
-      syncDockMetrics();
-      renderer.resize();
-    });
+    window.visualViewport.addEventListener('resize', scheduleViewportSync);
+    window.visualViewport.addEventListener('scroll', scheduleViewportSync);
   }
+  window.addEventListener('resize', scheduleViewportSync);
+  window.addEventListener('orientationchange', scheduleViewportSync);
   if (compactQuery.addEventListener) compactQuery.addEventListener('change', onLayoutModeChange);
   else if (compactQuery.addListener) compactQuery.addListener(onLayoutModeChange);
 
@@ -5038,6 +5159,8 @@ body.headless.brain-open #brainPanel {
   buildTimeOptions();
   applyLapSetting(ui.lapLimit.value);
   harness.resetEvolution(config.seed);
+  syncViewportMetrics();
+  renderer.resize();
   document.body.classList.add('ready');
   setBrainOpen(brainOpen);
   setMapOpen(mapOpen);

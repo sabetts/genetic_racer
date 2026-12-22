@@ -74,7 +74,13 @@ input {
 
 #app {
   position: fixed;
-  inset: 0;
+  top: var(--app-top, 0px);
+  right: 0;
+  bottom: auto;
+  left: 0;
+  height: 100vh;
+  height: 100dvh;
+  height: var(--app-height, 100dvh);
 }
 
 #stage {

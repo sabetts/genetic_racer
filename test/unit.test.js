@@ -116,6 +116,42 @@ test('view geometry rotates landscape tracks for portrait views and centers the 
   assert.ok(projected.minY > 12 && 704 - projected.maxY > 12);
 });
 
+test('follow center clamping stays inside the rotated track bounds', () => {
+  const Racer = loadRacer();
+  const geometry = Racer.viewGeometry;
+  const bounds = { minX: 0, minY: 0, maxX: 1000, maxY: 600 };
+
+  const limits = geometry.centerLimits(bounds, 1, 400, 300, 0);
+  assert.equal(limits.x.min, 200);
+  assert.equal(limits.x.max, 800);
+  assert.equal(limits.y.min, 150);
+  assert.equal(limits.y.max, 450);
+  const clamped = geometry.clampCenter(-100, 1000, bounds, 1, 400, 300, 0);
+  assert.equal(clamped.x, 200);
+  assert.equal(clamped.y, 450);
+
+  const rotated = geometry.centerLimits(bounds, 1, 400, 300, Math.PI / 2);
+  assert.equal(rotated.x.min, 150);
+  assert.equal(rotated.x.max, 850);
+  assert.equal(rotated.y.min, 200);
+  assert.equal(rotated.y.max, 400);
+  const rotatedClamped = geometry.clampCenter(-100, 1000, bounds, 1, 400, 300, Math.PI / 2);
+  assert.equal(rotatedClamped.x, 150);
+  assert.equal(rotatedClamped.y, 400);
+
+  const oversized = geometry.clampCenter(0, 0, bounds, 1, 1400, 900, 0);
+  assert.equal(oversized.x, 500);
+  assert.equal(oversized.y, 300);
+  assert.ok(
+    Math.abs(geometry.coverScale(bounds, 400, 300, 0) - Math.max(400 / 1000, 300 / 600)) < 1e-9
+  );
+  assert.ok(
+    Math.abs(
+      geometry.coverScale(bounds, 400, 300, Math.PI / 2) - Math.max(400 / 600, 300 / 1000)
+    ) < 1e-9
+  );
+});
+
 test('neural network shapes, determinism, and output ranges', () => {
   const { Racer, config } = setup();
   const sizes = Racer.nn.layerSizes(config);
