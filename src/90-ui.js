@@ -73,7 +73,12 @@
     mapCars: el('mapCars'),
     more: el('btnMore'),
     runClose: el('btnRunClose'),
-    backdrop: el('sheetBackdrop')
+    backdrop: el('sheetBackdrop'),
+    tune: el('btnTune'),
+    tuneClose: el('btnTuneClose'),
+    tuneRandom: el('btnTuneRandom'),
+    tuneReset: el('btnTuneReset'),
+    tuneBody: el('tuneBody')
   };
 
   const speeds = [1, 2, 4, 8, 16];
@@ -86,6 +91,7 @@
   let accumulator = 0;
   let sparkKey = '';
   let brainOpen = params.get('brain') === '1';
+  let tuneOpen = false;
   let mapOpen = !isCompact();
   let moreOpen = false;
   let lastBrainMetaKey = '';
@@ -214,15 +220,17 @@
     if (keep !== 'more') moreOpen = false;
     if (keep !== 'brain') brainOpen = false;
     if (keep !== 'map') mapOpen = false;
+    if (keep !== 'tune') tuneOpen = false;
   }
 
   function syncSheetUi() {
     document.body.classList.toggle('more-open', moreOpen);
     document.body.classList.toggle('brain-open', brainOpen);
     document.body.classList.toggle('map-open', mapOpen);
+    document.body.classList.toggle('tune-open', tuneOpen);
     document.body.classList.toggle(
       'sheet-open',
-      isCompact() && (moreOpen || brainOpen || mapOpen)
+      isCompact() && (moreOpen || brainOpen || mapOpen || tuneOpen)
     );
     ui.more.classList.toggle('active', moreOpen);
     ui.more.setAttribute('aria-expanded', String(moreOpen));
@@ -230,11 +238,16 @@
     ui.map.setAttribute('aria-expanded', String(mapOpen));
     ui.brain.classList.toggle('active', brainOpen);
     ui.brain.setAttribute('aria-expanded', String(brainOpen));
+    ui.tune.classList.toggle('active', tuneOpen);
+    ui.tune.setAttribute('aria-expanded', String(tuneOpen));
   }
 
   function setBrainOpen(value) {
     const next = !!value;
-    if (next) closeCompactPeers('brain');
+    if (next) {
+      closeCompactPeers('brain');
+      if (tuneOpen) tuneOpen = false;
+    }
     brainOpen = next;
     syncSheetUi();
     lastBrainMetaKey = '';
@@ -251,12 +264,32 @@
     syncSheetUi();
   }
 
+  function setTuneOpen(value) {
+    const next = !!value;
+    if (next) {
+      closeCompactPeers('tune');
+      brainOpen = false;
+    }
+    tuneOpen = next;
+    syncSheetUi();
+    if (tuneOpen) syncTuneValues(harness.getTuning());
+  }
+
   function closeCompactSheets(focusToggle) {
     if (!isCompact()) return;
-    const toggle = moreOpen ? ui.more : brainOpen ? ui.brain : mapOpen ? ui.map : null;
+    const toggle = moreOpen
+      ? ui.more
+      : brainOpen
+        ? ui.brain
+        : mapOpen
+          ? ui.map
+          : tuneOpen
+            ? ui.tune
+            : null;
     moreOpen = false;
     brainOpen = false;
     mapOpen = false;
+    tuneOpen = false;
     syncSheetUi();
     if (focusToggle && toggle) toggle.focus();
   }
@@ -422,6 +455,457 @@
     harness.setLapLimit(laps);
   }
 
+  const tuneControls = new Map();
+  const tuneGroupOpen = { evolution: true, brain: true, inputs: true, sim: true };
+
+  function tuneSection(key, title) {
+    const details = document.createElement('details');
+    details.className = 'tune-group';
+    details.open = tuneGroupOpen[key] !== false;
+    details.addEventListener('toggle', () => {
+      tuneGroupOpen[key] = details.open;
+    });
+    const summary = document.createElement('summary');
+    summary.textContent = title;
+    details.appendChild(summary);
+    const body = document.createElement('div');
+    body.className = 'tune-group-body';
+    details.appendChild(body);
+    ui.tuneBody.appendChild(details);
+    return body;
+  }
+
+  function tuneNote(parent, text) {
+    const note = document.createElement('div');
+    note.className = 'tune-note';
+    note.textContent = text;
+    parent.appendChild(note);
+    return note;
+  }
+
+  function tuneRange(parent, opts) {
+    const row = document.createElement('label');
+    row.className = 'tune-row';
+    const label = document.createElement('span');
+    label.className = 'tune-label';
+    label.textContent = opts.label;
+    const input = document.createElement('input');
+    input.type = 'range';
+    input.id = opts.id;
+    input.className = 'tune-range';
+    input.min = String(opts.min);
+    input.max = String(opts.max);
+    input.step = String(opts.step);
+    input.value = String(opts.value);
+    const output = document.createElement('output');
+    output.className = 'tune-value';
+    output.htmlFor = opts.id;
+    output.textContent = opts.format(opts.value);
+    input.addEventListener('input', () => {
+      const value = Number(input.value);
+      output.textContent = opts.format(value);
+      if (opts.onInput) opts.onInput(value);
+    });
+    input.addEventListener('change', () => {
+      const value = Number(input.value);
+      output.textContent = opts.format(value);
+      if (opts.onChange) opts.onChange(value);
+    });
+    row.append(label, input, output);
+    parent.appendChild(row);
+    tuneControls.set(opts.id, { input, output, format: opts.format });
+  }
+
+  function tuneSelect(parent, opts) {
+    const row = document.createElement('label');
+    row.className = 'tune-row tune-row-select';
+    const label = document.createElement('span');
+    label.className = 'tune-label';
+    label.textContent = opts.label;
+    const select = document.createElement('select');
+    select.id = opts.id;
+    select.className = 'select tune-select';
+    for (const option of opts.options) {
+      const node = document.createElement('option');
+      node.value = option.value;
+      node.textContent = option.label;
+      select.appendChild(node);
+    }
+    select.value = opts.value;
+    select.addEventListener('change', () => opts.onChange(select.value));
+    row.append(label, select);
+    parent.appendChild(row);
+    tuneControls.set(opts.id, { input: select, output: null, format: null });
+  }
+
+  function tuneToggle(parent, opts) {
+    const label = document.createElement('label');
+    label.className = 'tune-toggle';
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.id = opts.id;
+    input.checked = !!opts.checked;
+    const text = document.createElement('span');
+    text.textContent = opts.label;
+    input.addEventListener('change', () => opts.onChange(input.checked));
+    label.append(input, text);
+    parent.appendChild(label);
+    tuneControls.set(opts.id, { input, output: null, format: null });
+  }
+
+  function syncTuneControl(id, value) {
+    const entry = tuneControls.get(id);
+    if (!entry) return;
+    if (entry.input.type === 'checkbox') {
+      entry.input.checked = !!value;
+    } else if (entry.input.tagName === 'SELECT') {
+      entry.input.value = String(value);
+    } else {
+      entry.input.value = String(value);
+      if (entry.output && entry.format) entry.output.textContent = entry.format(Number(value));
+    }
+  }
+
+  const inputToggleWeights = { speed: 1, heading: 2, lateral: 1, steer: 1 };
+
+  function syncTuneValues(tuning) {
+    if (!tuning) return;
+    syncTuneControl('tune-ga-population', tuning.ga.population);
+    const elite = tuneControls.get('tune-ga-elite');
+    if (elite) {
+      elite.input.max = String(Math.min(Racer.tuning.ranges.elite[1], tuning.ga.population));
+    }
+    syncTuneControl('tune-ga-elite', tuning.ga.elite);
+    syncTuneControl('tune-ga-tournament', tuning.ga.tournament);
+    syncTuneControl('tune-ga-crossover', tuning.ga.crossover);
+    const crossRate = tuneControls.get('tune-ga-crossoverRate');
+    if (crossRate) crossRate.input.disabled = !tuning.ga.crossover;
+    syncTuneControl('tune-ga-crossoverRate', tuning.ga.crossoverRate);
+    syncTuneControl('tune-ga-mutationRate', tuning.ga.mutationRate);
+    syncTuneControl('tune-ga-mutationSigma', tuning.ga.mutationSigma);
+    syncTuneControl('tune-ga-resetRate', tuning.ga.resetRate);
+
+    for (let i = 0; i < tuning.nn.hidden.length; i++) {
+      syncTuneControl(`tune-nn-width-${i}`, tuning.nn.hidden[i]);
+    }
+    syncTuneControl('tune-nn-depth', tuning.nn.hidden.length);
+    syncTuneControl('tune-nn-activation', tuning.nn.hiddenActivation);
+
+    const inputs = tuning.nn.inputs;
+    let enabledScalars = inputs.rays.filter(Boolean).length;
+    for (const key of Object.keys(inputToggleWeights)) {
+      if (inputs[key]) enabledScalars += inputToggleWeights[key];
+    }
+    for (let i = 0; i < inputs.rays.length; i++) {
+      const entry = tuneControls.get(`tune-input-ray-${i}`);
+      if (!entry) continue;
+      entry.input.checked = inputs.rays[i];
+      entry.input.disabled = inputs.rays[i] && enabledScalars - 1 <= 0;
+    }
+    for (const key of Object.keys(inputToggleWeights)) {
+      const entry = tuneControls.get(`tune-input-${key}`);
+      if (!entry) continue;
+      entry.input.checked = inputs[key];
+      entry.input.disabled = inputs[key] && enabledScalars - inputToggleWeights[key] <= 0;
+    }
+    syncTuneControl('tune-sensors-range', tuning.sensors.range);
+
+    syncTuneControl('tune-sim-decision', tuning.sim.decisionEvery);
+    syncTuneControl('tune-car-maxSpeed', tuning.car.maxSpeed);
+    syncTuneControl('tune-car-accel', tuning.car.accel);
+    syncTuneControl('tune-car-brake', tuning.car.brakeDecel);
+    syncTuneControl(
+      'tune-car-steer',
+      Math.round((tuning.car.maxSteer * 180) / Math.PI)
+    );
+  }
+
+  function applyTune(patch, options) {
+    options = options || {};
+    let result;
+    try {
+      result = harness.applyTuning(patch);
+    } catch (error) {
+      setPopStatus(error.message, true);
+      syncTuneValues(harness.getTuning());
+      return null;
+    }
+    if (result.restarted) {
+      setPopStatus(options.restartMessage || 'Network shape changed — run restarted');
+    } else if (options.message) {
+      setPopStatus(options.message);
+    }
+    if (options.rebuild || result.restarted) buildTuneControls();
+    else syncTuneValues(result.tuning);
+    lastBrainMetaKey = '';
+    drawBrain(true);
+    updateDom();
+    if (result.restarted && Racer.refreshView) Racer.refreshView();
+    return result;
+  }
+
+  function buildTuneControls() {
+    const tuning = harness.getTuning();
+    const ranges = Racer.tuning.ranges;
+    tuneControls.clear();
+    ui.tuneBody.textContent = '';
+
+    const evolution = tuneSection('evolution', 'EVOLUTION');
+    tuneNote(evolution, 'GA changes apply from the next breeding; population resizes the next generation.');
+    tuneRange(evolution, {
+      id: 'tune-ga-population',
+      label: 'Population',
+      min: ranges.population[0],
+      max: ranges.population[1],
+      step: 1,
+      value: tuning.ga.population,
+      format: (value) => String(value),
+      onInput: (value) => applyTune({ ga: { population: value } })
+    });
+    tuneRange(evolution, {
+      id: 'tune-ga-elite',
+      label: 'Elites',
+      min: ranges.elite[0],
+      max: Math.min(ranges.elite[1], tuning.ga.population),
+      step: 1,
+      value: tuning.ga.elite,
+      format: (value) => String(value),
+      onInput: (value) => applyTune({ ga: { elite: value } })
+    });
+    tuneRange(evolution, {
+      id: 'tune-ga-tournament',
+      label: 'Tournament',
+      min: ranges.tournament[0],
+      max: ranges.tournament[1],
+      step: 1,
+      value: tuning.ga.tournament,
+      format: (value) => String(value),
+      onInput: (value) => applyTune({ ga: { tournament: value } })
+    });
+    tuneToggle(evolution, {
+      id: 'tune-ga-crossover',
+      label: 'Crossover enabled',
+      checked: tuning.ga.crossover,
+      onChange: (checked) => applyTune({ ga: { crossover: checked } })
+    });
+    tuneRange(evolution, {
+      id: 'tune-ga-crossoverRate',
+      label: 'Crossover rate',
+      min: ranges.crossoverRate[0],
+      max: ranges.crossoverRate[1],
+      step: 0.01,
+      value: tuning.ga.crossoverRate,
+      format: (value) => `${Math.round(value * 100)}%`,
+      onInput: (value) => applyTune({ ga: { crossoverRate: value } })
+    });
+    tuneRange(evolution, {
+      id: 'tune-ga-mutationRate',
+      label: 'Mutation rate',
+      min: ranges.mutationRate[0],
+      max: ranges.mutationRate[1],
+      step: 0.005,
+      value: tuning.ga.mutationRate,
+      format: (value) => `${(value * 100).toFixed(1).replace(/\.0$/, '')}%`,
+      onInput: (value) => applyTune({ ga: { mutationRate: value } })
+    });
+    tuneRange(evolution, {
+      id: 'tune-ga-mutationSigma',
+      label: 'Mutation strength',
+      min: ranges.mutationSigma[0],
+      max: ranges.mutationSigma[1],
+      step: 0.005,
+      value: tuning.ga.mutationSigma,
+      format: (value) => value.toFixed(2),
+      onInput: (value) => applyTune({ ga: { mutationSigma: value } })
+    });
+    tuneRange(evolution, {
+      id: 'tune-ga-resetRate',
+      label: 'Reset rate',
+      min: ranges.resetRate[0],
+      max: ranges.resetRate[1],
+      step: 0.0005,
+      value: tuning.ga.resetRate,
+      format: (value) => `${(value * 100).toFixed(2)}%`,
+      onInput: (value) => applyTune({ ga: { resetRate: value } })
+    });
+
+    const brain = tuneSection('brain', 'BRAIN');
+    tuneNote(brain, 'Depth, widths, and inputs change the brain shape and restart the run. Activation applies live.');
+    tuneRange(brain, {
+      id: 'tune-nn-depth',
+      label: 'Hidden depth',
+      min: ranges.hiddenDepth[0],
+      max: ranges.hiddenDepth[1],
+      step: 1,
+      value: tuning.nn.hidden.length,
+      format: (value) => `${value} layer${value === 1 ? '' : 's'}`,
+      onChange: (value) => {
+        const current = harness.getTuning().nn.hidden;
+        const next = [];
+        for (let i = 0; i < value; i++) {
+          next.push(current[i] != null ? current[i] : current[current.length - 1] || 16);
+        }
+        applyTune({ nn: { hidden: next } }, { rebuild: true });
+      }
+    });
+    for (let i = 0; i < tuning.nn.hidden.length; i++) {
+      tuneRange(brain, {
+        id: `tune-nn-width-${i}`,
+        label: `Hidden ${i + 1} width`,
+        min: ranges.hiddenWidth[0],
+        max: ranges.hiddenWidth[1],
+        step: 1,
+        value: tuning.nn.hidden[i],
+        format: (value) => String(value),
+        onChange: (value) => {
+          const current = harness.getTuning().nn.hidden.slice();
+          current[i] = value;
+          applyTune({ nn: { hidden: current } }, { rebuild: true });
+        }
+      });
+    }
+    tuneSelect(brain, {
+      id: 'tune-nn-activation',
+      label: 'Hidden activation',
+      value: tuning.nn.hiddenActivation,
+      options: Racer.tuning.hiddenActivations.map((name) => ({
+        value: name,
+        label: name.toUpperCase()
+      })),
+      onChange: (value) => applyTune({ nn: { hiddenActivation: value } })
+    });
+
+    const inputs = tuneSection('inputs', 'INPUTS');
+    tuneNote(inputs, 'Toggling any input changes the input layer and restarts the run. Sensor range applies live.');
+    const rays = document.createElement('div');
+    rays.className = 'tune-toggle-grid';
+    for (let i = 0; i < tuning.nn.inputs.rays.length; i++) {
+      const angle = config.sensors.anglesDeg[i];
+      tuneToggle(rays, {
+        id: `tune-input-ray-${i}`,
+        label: `${angle > 0 ? '+' : ''}${angle}\u00b0 ray`,
+        checked: tuning.nn.inputs.rays[i],
+        onChange: (checked) => {
+          const current = harness.getTuning().nn.inputs.rays.slice();
+          current[i] = checked;
+          applyTune({ nn: { inputs: { rays: current } } }, { rebuild: true });
+        }
+      });
+    }
+    inputs.appendChild(rays);
+    const features = document.createElement('div');
+    features.className = 'tune-toggle-grid';
+    const featureLabels = {
+      speed: 'Speed',
+      heading: 'Heading sin/cos',
+      lateral: 'Lateral offset',
+      steer: 'Current steer'
+    };
+    for (const key of ['speed', 'heading', 'lateral', 'steer']) {
+      tuneToggle(features, {
+        id: `tune-input-${key}`,
+        label: featureLabels[key],
+        checked: tuning.nn.inputs[key],
+        onChange: (checked) => {
+          applyTune({ nn: { inputs: { [key]: checked } } }, { rebuild: true });
+        }
+      });
+    }
+    inputs.appendChild(features);
+    tuneRange(inputs, {
+      id: 'tune-sensors-range',
+      label: 'Sensor range',
+      min: ranges.sensorsRange[0],
+      max: ranges.sensorsRange[1],
+      step: 5,
+      value: tuning.sensors.range,
+      format: (value) => `${value}px`,
+      onInput: (value) => applyTune({ sensors: { range: value } })
+    });
+
+    const sim = tuneSection('sim', 'SIM / CAR');
+    tuneNote(sim, 'Applies immediately to the current run and cars.');
+    tuneRange(sim, {
+      id: 'tune-sim-decision',
+      label: 'Reaction interval',
+      min: ranges.decisionEvery[0],
+      max: ranges.decisionEvery[1],
+      step: 1,
+      value: tuning.sim.decisionEvery,
+      format: (value) => `${value} tick${value === 1 ? '' : 's'}`,
+      onInput: (value) => applyTune({ sim: { decisionEvery: value } })
+    });
+    tuneRange(sim, {
+      id: 'tune-car-maxSpeed',
+      label: 'Max speed',
+      min: ranges.maxSpeed[0],
+      max: ranges.maxSpeed[1],
+      step: 5,
+      value: tuning.car.maxSpeed,
+      format: (value) => `${value}px/s`,
+      onInput: (value) => applyTune({ car: { maxSpeed: value } })
+    });
+    tuneRange(sim, {
+      id: 'tune-car-accel',
+      label: 'Acceleration',
+      min: ranges.accel[0],
+      max: ranges.accel[1],
+      step: 5,
+      value: tuning.car.accel,
+      format: (value) => String(value),
+      onInput: (value) => applyTune({ car: { accel: value } })
+    });
+    tuneRange(sim, {
+      id: 'tune-car-brake',
+      label: 'Braking',
+      min: ranges.brakeDecel[0],
+      max: ranges.brakeDecel[1],
+      step: 10,
+      value: tuning.car.brakeDecel,
+      format: (value) => String(value),
+      onInput: (value) => applyTune({ car: { brakeDecel: value } })
+    });
+    const steerDeg = Math.round((tuning.car.maxSteer * 180) / Math.PI);
+    tuneRange(sim, {
+      id: 'tune-car-steer',
+      label: 'Max steer',
+      min: ranges.maxSteerDeg[0],
+      max: ranges.maxSteerDeg[1],
+      step: 1,
+      value: steerDeg,
+      format: (value) => `${value}\u00b0`,
+      onInput: (value) => applyTune({ car: { maxSteer: (value * Math.PI) / 180 } })
+    });
+
+    syncTuneValues(tuning);
+  }
+
+  function randomizeTune() {
+    let result;
+    try {
+      result = harness.randomizeTuning();
+    } catch (error) {
+      setPopStatus(error.message, true);
+      return;
+    }
+    buildTuneControls();
+    setPopStatus(result.restarted ? 'Randomized — run restarted' : 'Randomized');
+    lastBrainMetaKey = '';
+    drawBrain(true);
+    updateDom();
+    if (Racer.refreshView) Racer.refreshView();
+  }
+
+  function resetTune() {
+    const result = harness.resetTuning();
+    buildTuneControls();
+    setPopStatus(result.restarted ? 'Defaults restored — run restarted' : 'Defaults restored');
+    lastBrainMetaKey = '';
+    drawBrain(true);
+    updateDom();
+    if (Racer.refreshView) Racer.refreshView();
+  }
+
   function populationLabel(payload) {
     const track = (payload && (payload.trackName || payload.trackId)) || 'saved';
     const gen = payload && payload.generation != null ? payload.generation + 1 : '?';
@@ -468,6 +952,13 @@
   ui.save.addEventListener('click', savePopulation);
   ui.restore.addEventListener('click', restorePopulation);
   ui.brain.addEventListener('click', () => setBrainOpen(!brainOpen));
+  ui.tune.addEventListener('click', () => setTuneOpen(!tuneOpen));
+  ui.tuneClose.addEventListener('click', () => {
+    setTuneOpen(false);
+    ui.tune.focus();
+  });
+  ui.tuneRandom.addEventListener('click', randomizeTune);
+  ui.tuneReset.addEventListener('click', resetTune);
   ui.brainClose.addEventListener('click', () => {
     setBrainOpen(false);
     ui.brain.focus();
@@ -490,7 +981,7 @@
   ui.track.addEventListener('change', (e) => applyTrack(e.target.value));
 
   window.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && isCompact() && (moreOpen || brainOpen || mapOpen)) {
+    if (event.key === 'Escape' && isCompact() && (moreOpen || brainOpen || mapOpen || tuneOpen)) {
       event.preventDefault();
       closeCompactSheets(true);
       return;
@@ -514,6 +1005,8 @@
       setBrainOpen(!brainOpen);
     } else if (key === 'a' || key === 'A') {
       toggleAuto();
+    } else if (key === 't' || key === 'T') {
+      setTuneOpen(!tuneOpen);
     }
   });
 
@@ -590,6 +1083,11 @@
   function syncDockMetrics() {
     const height = Math.ceil(controls.getBoundingClientRect().height);
     root.style.setProperty('--mobile-dock-height', `${height}px`);
+    const hud = document.getElementById('hud');
+    if (hud) {
+      const hudHeight = Math.ceil(hud.getBoundingClientRect().height);
+      root.style.setProperty('--mobile-hud-height', `${hudHeight}px`);
+    }
   }
 
   function handleStageResize() {
@@ -602,6 +1100,7 @@
   function onLayoutModeChange() {
     moreOpen = false;
     brainOpen = false;
+    tuneOpen = false;
     mapOpen = !isCompact();
     syncSheetUi();
     lastBrainMetaKey = '';
@@ -613,6 +1112,8 @@
   if (window.ResizeObserver) {
     new ResizeObserver(handleStageResize).observe(canvas);
     new ResizeObserver(syncDockMetrics).observe(controls);
+    const hudNode = document.getElementById('hud');
+    if (hudNode) new ResizeObserver(syncDockMetrics).observe(hudNode);
   }
   if (window.visualViewport) {
     window.visualViewport.addEventListener('resize', scheduleViewportSync);
@@ -634,6 +1135,8 @@
   buildTimeOptions();
   applyLapSetting(ui.lapLimit.value);
   harness.resetEvolution(config.seed);
+  buildTuneControls();
+  syncSheetUi();
   syncViewportMetrics();
   renderer.resize();
   document.body.classList.add('ready');

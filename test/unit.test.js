@@ -753,3 +753,39 @@ test('reset and randomize tuning stay inside ranges and restore defaults', () =>
   assert.equal(config.nn.hiddenActivation, defaults.nn.hiddenActivation);
   assert.deepEqual(Array.from(config.nn.hidden), Array.from(defaults.nn.hidden));
 });
+
+test('live sim and car tuning applies without restarting the episode', () => {
+  const { Racer, config, track } = setup();
+  config.ga.population = 10;
+  const harness = Racer.createHarness({
+    config,
+    track,
+    renderer: { draw() { return {}; } },
+    render: false
+  });
+  harness.resetEvolution(31);
+  harness.startGeneration();
+  harness.tick(3);
+  const evolver = harness.evolver;
+  const episode = harness.episode;
+  const car = episode.cars[0];
+
+  const result = harness.applyTuning({
+    sensors: { range: 120 },
+    sim: { decisionEvery: 1 },
+    car: { maxSpeed: 200, accel: 140, brakeDecel: 400, maxSteer: 0.3 }
+  });
+  assert.equal(result.restarted, false);
+  assert.equal(harness.evolver, evolver);
+  assert.equal(harness.episode, episode);
+  assert.equal(config.sensors.range, 120);
+  assert.equal(config.car.maxSpeed, 200);
+  car.sense();
+  for (const distance of car.sensors) assert.ok(distance <= 120);
+
+  const beforeActions = car.actions;
+  episode.tick(1);
+  assert.notEqual(car.actions, beforeActions, 'decision interval change should apply immediately');
+  episode.tick(30);
+  assert.ok(car.speed <= 200 + 1e-6);
+});

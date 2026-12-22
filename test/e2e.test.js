@@ -1214,6 +1214,7 @@ test('compact layout keeps the stage between header and dock across phone and ta
     'btnPause',
     'btnSpeed',
     'btnCamera',
+    'btnTune',
     'btnMap',
     'btnBrain',
     'btnMore'
@@ -1673,6 +1674,265 @@ test('compact map, network, and run sheets work by touch and stay exclusive', as
   assert.equal(state.bodyClass.includes('sheet-open'), false);
   assert.equal(state.run.display, 'none');
   assert.equal(state.activeId, 'btnMore');
+
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('tune panel edits live parameters and restarts only on shape changes', { timeout: 120000 }, async () => {
+  const { page, errors } = await openPage('?mode=headless&ui=1&brain=0');
+  await page.click('#btnTune');
+  await page.waitForTimeout(80);
+
+  let state = await page.evaluate(() => {
+    const panel = document.getElementById('tunePanel');
+    const rect = panel.getBoundingClientRect();
+    return {
+      bodyClass: document.body.className,
+      display: getComputedStyle(panel).display,
+      expanded: document.getElementById('btnTune').getAttribute('aria-expanded'),
+      rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height, right: rect.right },
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+      controls: document.querySelectorAll('#tuneBody input, #tuneBody select').length,
+      crossRate: document.getElementById('tune-ga-crossoverRate').value,
+      activation: document.getElementById('tune-nn-activation').value,
+      widthSliders: document.querySelectorAll('[id^="tune-nn-width-"]').length,
+      noteText: document.getElementById('tuneBody').innerText
+    };
+  });
+  assert.match(state.bodyClass, /\btune-open\b/);
+  assert.equal(state.display, 'flex');
+  assert.equal(state.expanded, 'true');
+  assert.ok(state.rect.x >= 0 && state.rect.right <= state.viewport.width);
+  assert.ok(state.rect.y >= 0 && state.rect.y + state.rect.height <= state.viewport.height);
+  assert.ok(state.controls >= 25, `expected tuning controls, got ${state.controls}`);
+  assert.equal(state.crossRate, '0.9');
+  assert.equal(state.activation, 'tanh');
+  assert.equal(state.widthSliders, 2);
+  assert.match(state.noteText, /restart the run/);
+  assert.match(state.noteText, /\u00b0 ray/);
+  await page.screenshot({ path: path.join(ARTIFACTS, 'e2e-tune-desktop.png') });
+
+  await page.click('#tune-ga-crossover');
+  state = await page.evaluate(() => ({
+    crossover: Racer.config.ga.crossover,
+    disabled: document.getElementById('tune-ga-crossoverRate').disabled,
+    restarted: Racer.harness.state.gen
+  }));
+  assert.equal(state.crossover, false);
+  assert.equal(state.disabled, true);
+  await page.click('#tune-ga-crossover');
+  assert.equal(await page.evaluate(() => Racer.config.ga.crossover), true);
+  assert.equal(await page.evaluate(() => document.getElementById('tune-ga-crossoverRate').disabled), false);
+
+  await page.evaluate(() => {
+    window.__evolverBefore = Racer.harness.evolver;
+    const slider = document.getElementById('tune-ga-mutationRate');
+    slider.value = '0.2';
+    slider.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  state = await page.evaluate(() => ({
+    rate: Racer.config.ga.mutationRate,
+    sameEvolver: Racer.harness.evolver === window.__evolverBefore,
+    readout: document.querySelector('#tune-ga-mutationRate').parentElement.querySelector('.tune-value').textContent
+  }));
+  assert.equal(state.rate, 0.2);
+  assert.equal(state.sameEvolver, true);
+  assert.equal(state.readout, '20%');
+
+  await page.selectOption('#tune-nn-activation', 'relu');
+  state = await page.evaluate(() => ({
+    activation: Racer.config.nn.hiddenActivation,
+    sameEvolver: Racer.harness.evolver === window.__evolverBefore
+  }));
+  assert.equal(state.activation, 'relu');
+  assert.equal(state.sameEvolver, true);
+
+  await page.click('#tune-input-ray-0');
+  await page.waitForTimeout(80);
+  state = await page.evaluate(() => ({
+    rayEnabled: Racer.config.nn.inputs.rays[0],
+    inputSize: Racer.nn.inputSize(Racer.config),
+    inputKeys: Racer.nn.inputSpecs(Racer.config).map((spec) => spec.key),
+    gen: Racer.harness.state.gen,
+    restarted: Racer.harness.evolver !== window.__evolverBefore,
+    toast: document.getElementById('popStatus').textContent,
+    checked: document.getElementById('tune-input-ray-0').checked
+  }));
+  assert.equal(state.rayEnabled, false);
+  assert.equal(state.inputSize, 11);
+  assert.equal(state.inputKeys.includes('ray:0'), false);
+  assert.equal(state.gen, 0);
+  assert.equal(state.restarted, true);
+  assert.match(state.toast, /restarted/);
+  assert.equal(state.checked, false);
+
+  const brainAfterToggle = await page.evaluate(() => {
+    Racer.harness.startGeneration();
+    Racer.harness.tick(60);
+    const brain = Racer.harness.getLeaderBrain();
+    return { labels: brain.labels, signed: brain.inputSigned, inputs: Array.from(brain.inputs) };
+  });
+  assert.equal(brainAfterToggle.labels.length, 11);
+  assert.equal(brainAfterToggle.labels.includes('-70\u00b0'), false);
+  assert.equal(brainAfterToggle.signed.length, 11);
+  assert.equal(brainAfterToggle.inputs.length, 11);
+
+  await page.click('#btnTuneRandom');
+  await page.waitForTimeout(120);
+  state = await page.evaluate(() => {
+    const tuning = Racer.harness.getTuning();
+    const ranges = Racer.tuning.ranges;
+    return {
+      tuning,
+      ranges,
+      popSlider: Number(document.getElementById('tune-ga-population').value),
+      widthSliders: document.querySelectorAll('[id^="tune-nn-width-"]').length,
+      toast: document.getElementById('popStatus').textContent
+    };
+  });
+  assert.equal(state.popSlider, state.tuning.ga.population);
+  assert.equal(state.widthSliders, state.tuning.nn.hidden.length);
+  assert.ok(state.tuning.ga.population >= state.ranges.population[0]);
+  assert.ok(state.tuning.car.maxSpeed <= state.ranges.maxSpeed[1]);
+  assert.match(state.toast, /Randomized/);
+
+  await page.click('#btnTuneReset');
+  await page.waitForTimeout(120);
+  state = await page.evaluate(() => ({
+    tuning: Racer.harness.getTuning(),
+    activation: document.getElementById('tune-nn-activation').value,
+    rayChecked: document.getElementById('tune-input-ray-0').checked,
+    toast: document.getElementById('popStatus').textContent
+  }));
+  assert.equal(state.tuning.ga.population, 100);
+  assert.equal(state.tuning.ga.mutationRate, 0.08);
+  assert.deepEqual(state.tuning.nn.hidden, [16, 12]);
+  assert.equal(state.tuning.nn.hiddenActivation, 'tanh');
+  assert.equal(state.tuning.nn.inputs.rays.every(Boolean), true);
+  assert.equal(state.tuning.sensors.range, 180);
+  assert.equal(state.tuning.sim.decisionEvery, 2);
+  assert.equal(state.tuning.car.maxSpeed, 340);
+  assert.equal(state.activation, 'tanh');
+  assert.equal(state.rayChecked, true);
+  assert.match(state.toast, /Defaults restored/);
+
+  await page.click('#btnBrain');
+  state = await page.evaluate(() => ({
+    brain: getComputedStyle(document.getElementById('brainPanel')).display,
+    tune: getComputedStyle(document.getElementById('tunePanel')).display,
+    bodyClass: document.body.className
+  }));
+  assert.notEqual(state.brain, 'none');
+  assert.equal(state.tune, 'none');
+  assert.doesNotMatch(state.bodyClass, /\btune-open\b/);
+  await page.click('#btnTune');
+  state = await page.evaluate(() => ({
+    brain: getComputedStyle(document.getElementById('brainPanel')).display,
+    tune: getComputedStyle(document.getElementById('tunePanel')).display
+  }));
+  assert.equal(state.brain, 'none');
+  assert.notEqual(state.tune, 'none');
+
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('compact tune sheet is touch friendly, exclusive, and dismissible', { timeout: 120000 }, async () => {
+  const { context, page, errors } = await openMobilePage();
+  const measure = () =>
+    page.evaluate(() => {
+      const box = (id) => {
+        const rect = document.getElementById(id).getBoundingClientRect();
+        return { x: rect.x, y: rect.y, width: rect.width, height: rect.height, bottom: rect.bottom, right: rect.right, display: getComputedStyle(document.getElementById(id)).display };
+      };
+      const expanded = {};
+      for (const id of ['btnTune', 'btnMap', 'btnBrain', 'btnMore']) {
+        expanded[id] = document.getElementById(id).getAttribute('aria-expanded');
+      }
+      const targets = Array.from(document.querySelectorAll('#tunePanel button, #tunePanel .tune-toggle, #tunePanel select, #tunePanel input[type="range"]'))
+        .filter((node) => node.offsetParent !== null)
+        .map((node) => {
+          const rect = node.getBoundingClientRect();
+          return { id: node.id || node.className, width: rect.width, height: rect.height };
+        });
+      return {
+        bodyClass: document.body.className,
+        activeId: document.activeElement && document.activeElement.id,
+        hud: box('hud'),
+        controls: box('controls'),
+        tune: box('tunePanel'),
+        map: box('mapPanel'),
+        brain: box('brainPanel'),
+        run: box('runSheet'),
+        backdrop: box('sheetBackdrop'),
+        expanded,
+        targets,
+        viewport: { width: window.innerWidth, height: window.innerHeight, scrollWidth: document.documentElement.scrollWidth, scrollHeight: document.documentElement.scrollHeight }
+      };
+    });
+
+  await page.tap('#btnTune');
+  await page.waitForTimeout(100);
+  let state = await measure();
+  assert.match(state.bodyClass, /\btune-open\b/);
+  assert.match(state.bodyClass, /\bsheet-open\b/);
+  assert.equal(state.tune.display, 'flex');
+  assert.equal(state.map.display, 'none');
+  assert.equal(state.brain.display, 'none');
+  assert.equal(state.run.display, 'none');
+  assert.equal(state.expanded.btnTune, 'true');
+  assert.equal(state.expanded.btnMap, 'false');
+  assert.ok(state.tune.bottom <= state.controls.y - 4, 'tune should sit above the dock');
+  assert.ok(state.tune.y >= state.hud.bottom - 0.5, 'tune should sit below the header');
+  assert.ok(state.tune.x >= 0 && state.tune.right <= state.viewport.width);
+  assert.ok(state.viewport.scrollWidth <= state.viewport.width);
+  assert.ok(state.viewport.scrollHeight <= state.viewport.height);
+  assert.notEqual(state.backdrop.display, 'none');
+  assert.ok(state.targets.length >= 12, `expected touch targets, got ${state.targets.length}`);
+  for (const target of state.targets) {
+    assert.ok(target.width >= 44 && target.height >= 44, `${target.id} too small: ${target.width}x${target.height}`);
+  }
+  await page.screenshot({ path: path.join(ARTIFACTS, 'e2e-mobile-tune.png') });
+
+  await page.tap('#btnTuneClose');
+  await page.waitForTimeout(80);
+  state = await measure();
+  assert.doesNotMatch(state.bodyClass, /\btune-open\b/);
+  assert.doesNotMatch(state.bodyClass, /\bsheet-open\b/);
+  assert.equal(state.tune.display, 'none');
+  assert.equal(state.activeId, 'btnTune');
+
+  await page.tap('#btnMap');
+  await page.waitForTimeout(80);
+  await page.tap('#btnTune');
+  await page.waitForTimeout(100);
+  state = await measure();
+  assert.doesNotMatch(state.bodyClass, /\bmap-open\b/);
+  assert.match(state.bodyClass, /\btune-open\b/);
+  assert.equal(state.map.display, 'none');
+  assert.equal(state.expanded.btnMap, 'false');
+  assert.equal(state.expanded.btnTune, 'true');
+
+  await page.tap('#tune-input-speed');
+  await page.waitForTimeout(100);
+  state = await page.evaluate(() => ({
+    speed: Racer.config.nn.inputs.speed,
+    gen: Racer.harness.state.gen,
+    toast: document.getElementById('popStatus').textContent,
+    checked: document.getElementById('tune-input-speed').checked
+  }));
+  assert.equal(state.speed, false);
+  assert.equal(state.gen, 0);
+  assert.match(state.toast, /restarted/);
+  assert.equal(state.checked, false);
+
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(80);
+  state = await measure();
+  assert.doesNotMatch(state.bodyClass, /\btune-open\b/);
+  assert.equal(state.tune.display, 'none');
+  assert.equal(state.activeId, 'btnTune');
 
   assert.deepEqual(errors, []);
   await context.close();

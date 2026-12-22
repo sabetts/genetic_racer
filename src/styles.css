@@ -146,6 +146,10 @@ body:not(.brain-open) #brainPanel {
   display: none;
 }
 
+body:not(.tune-open) #tunePanel {
+  display: none;
+}
+
 .brain-head {
   display: flex;
   align-items: baseline;
@@ -207,6 +211,162 @@ button.mini {
 button.active {
   border-color: rgba(255, 211, 77, 0.6);
   color: var(--accent);
+}
+
+#tunePanel {
+  top: 14px;
+  right: 14px;
+  width: 372px;
+  max-height: calc(100% - 104px);
+  display: flex;
+  flex-direction: column;
+  padding: 10px 12px;
+  z-index: 2;
+}
+
+.tune-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tune-head .hud-title {
+  margin-bottom: 0;
+}
+
+.tune-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  margin-top: 8px;
+  padding-right: 2px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.tune-group {
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+
+.tune-group:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.tune-group summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0;
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.tune-group summary::-webkit-details-marker {
+  display: none;
+}
+
+.tune-group summary::before {
+  content: '\25b8';
+  width: 10px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.tune-group[open] summary::before {
+  content: '\25be';
+}
+
+.tune-group-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.tune-note {
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+
+.tune-row {
+  display: grid;
+  grid-template-columns: minmax(90px, 1fr) minmax(0, 1.5fr) 54px;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.tune-row-select {
+  grid-template-columns: minmax(90px, 1fr) minmax(0, 2.1fr);
+}
+
+.tune-range {
+  width: 100%;
+  min-width: 0;
+  height: 18px;
+  accent-color: var(--accent);
+}
+
+.tune-value {
+  color: var(--ink);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.tune-toggle-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(86px, 1fr));
+  gap: 4px 8px;
+}
+
+.tune-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  color: var(--ink);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.tune-toggle input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.tune-select {
+  max-width: none;
+  width: 100%;
+  min-width: 0;
+}
+
+.tune-range:disabled,
+.tune-toggle input:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.tune-foot {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
 }
 
 @media (max-width: 980px) {
@@ -429,6 +589,14 @@ body.headless.brain-open #brainPanel {
   display: block;
 }
 
+body.headless #tunePanel {
+  display: none;
+}
+
+body.headless.tune-open #tunePanel {
+  display: flex;
+}
+
 /* Compact, touch-first layout for phones and tablets. */
 @media (max-width: 860px), (pointer: coarse) and (max-width: 1366px) {
   #app {
@@ -516,7 +684,7 @@ body.headless.brain-open #brainPanel {
 
   .control-views {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     align-items: stretch;
     gap: 6px;
     width: 100%;
@@ -546,6 +714,7 @@ body.headless.brain-open #brainPanel {
   #controls select,
   #controls input,
   #btnBrainClose,
+  #btnTuneClose,
   #btnMapClose,
   #btnRunClose {
     min-height: 44px;
@@ -681,6 +850,7 @@ body.headless.brain-open #brainPanel {
   }
 
   #brainPanel,
+  #tunePanel,
   #mapPanel {
     position: absolute;
     top: auto;
@@ -692,7 +862,9 @@ body.headless.brain-open #brainPanel {
       calc(100% - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)),
       560px
     );
-    max-height: calc(100% - var(--mobile-dock-height, 112px) - 16px);
+    max-height: calc(
+      100% - var(--mobile-dock-height, 112px) - var(--mobile-hud-height, 68px) - 24px
+    );
     border-radius: 12px;
     background: rgba(14, 20, 27, 0.96);
     box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
@@ -700,7 +872,8 @@ body.headless.brain-open #brainPanel {
     transform: translateX(-50%);
   }
 
-  #brainPanel {
+  #brainPanel,
+  #tunePanel {
     display: flex;
     flex-direction: column;
     padding: 10px 12px;
@@ -712,6 +885,52 @@ body.headless.brain-open #brainPanel {
       440px
     );
     padding: 10px 12px;
+  }
+
+  .tune-head {
+    min-height: 44px;
+  }
+
+  .tune-body {
+    gap: 6px;
+  }
+
+  .tune-row {
+    grid-template-columns: 86px minmax(0, 1fr) 48px;
+    gap: 6px;
+    font-size: 12.5px;
+  }
+
+  .tune-row-select {
+    grid-template-columns: 86px minmax(0, 1fr);
+  }
+
+  .tune-range {
+    height: 44px;
+  }
+
+  .tune-toggle {
+    min-height: 44px;
+    font-size: 12.5px;
+  }
+
+  .tune-toggle input {
+    width: 20px;
+    height: 20px;
+  }
+
+  .tune-group summary {
+    min-height: 44px;
+    font-size: 11px;
+  }
+
+  .tune-select {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .tune-foot button {
+    min-height: 44px;
   }
 
   .brain-head {
@@ -761,6 +980,14 @@ body.headless.brain-open #brainPanel {
 
   body.headless #brainPanel {
     display: none;
+  }
+
+  body.headless #tunePanel {
+    display: none;
+  }
+
+  body.headless.tune-open #tunePanel {
+    display: flex;
   }
 
   body.headless #runSheet {
