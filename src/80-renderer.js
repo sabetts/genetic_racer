@@ -176,6 +176,135 @@
     }
   };
 
+  function createSkidMarks(config) {
+    const cc = config.car;
+    const frontAxle = cc.wheelBase * 0.4;
+    const tireWidth = Math.max(2.5, cc.width * 0.22);
+    const tireY = Math.max(0, cc.width / 2 - tireWidth / 2 - 1.2);
+    const threshold = config.render.skidThreshold != null ? config.render.skidThreshold : 0.14;
+    const fadeSeconds = config.render.skidFadeSeconds || 8;
+    const maxSegments = config.render.skidMaxSegments || 2000;
+    const maxJump = Math.max(cc.length * 2.5, 60);
+    const segments = [];
+    const previous = new Map();
+    let currentTrack = null;
+    let currentRunToken = null;
+
+    function reset() {
+      segments.length = 0;
+      previous.clear();
+    }
+
+    function contacts(car) {
+      const cos = Math.cos(car.heading);
+      const sin = Math.sin(car.heading);
+      const point = (side) => {
+        const localY = side * tireY;
+        return {
+          x: car.x + cos * frontAxle - sin * localY,
+          y: car.y + sin * frontAxle + cos * localY
+        };
+      };
+      return { left: point(-1), right: point(1) };
+    }
+
+    function update(state) {
+      if (!state) return;
+      const track = state.track || null;
+      const token = state.runToken != null ? state.runToken : null;
+      if (track !== currentTrack || (token !== null && token !== currentRunToken)) {
+        reset();
+        currentTrack = track;
+        currentRunToken = token;
+      }
+
+      const dt = Math.max(0, state.dtSim || 0);
+      if (dt > 0 && segments.length) {
+        let write = 0;
+        for (let i = 0; i < segments.length; i++) {
+          const seg = segments[i];
+          seg.age += dt;
+          if (seg.age < seg.life) {
+            segments[write++] = seg;
+          }
+        }
+        segments.length = write;
+      }
+
+      const cars = state.cars;
+      if (!cars) return;
+      for (let i = 0; i < cars.length; i++) {
+        const car = cars[i];
+        if (!car || !car.alive || car.finished || car.hidden) {
+          if (car) previous.delete(car);
+          continue;
+        }
+        const slip = Math.abs(car.slipAngle || 0);
+        const speed = Math.hypot(car.vx || 0, car.vy || 0);
+        if (slip <= threshold || speed < 25) {
+          previous.delete(car);
+          continue;
+        }
+        const intensity = clamp((slip - threshold) / 0.35, 0, 1);
+        const current = contacts(car);
+        const old = previous.get(car);
+        previous.set(car, current);
+        if (!old) continue;
+        const dx = current.left.x - old.left.x;
+        const dy = current.left.y - old.left.y;
+        if (Math.hypot(dx, dy) > maxJump) continue;
+        const width = tireWidth * (0.9 + intensity * 0.25);
+        const alpha = 0.22 + intensity * 0.5;
+        const life = fadeSeconds * (0.7 + intensity * 0.3);
+        for (const side of ['left', 'right']) {
+          const a = old[side];
+          const b = current[side];
+          if (Math.hypot(b.x - a.x, b.y - a.y) < 0.05) continue;
+          segments.push({
+            x1: a.x,
+            y1: a.y,
+            x2: b.x,
+            y2: b.y,
+            width,
+            alpha,
+            age: 0,
+            life
+          });
+        }
+      }
+      if (segments.length > maxSegments) {
+        segments.splice(0, segments.length - maxSegments);
+      }
+    }
+
+    function draw(ctx) {
+      if (!segments.length) return;
+      ctx.save();
+      ctx.lineCap = 'round';
+      for (let i = 0; i < segments.length; i++) {
+        const seg = segments[i];
+        const remaining = 1 - seg.age / seg.life;
+        if (remaining <= 0) continue;
+        const alpha = seg.alpha * Math.min(1, remaining * 1.6);
+        ctx.strokeStyle = `rgba(6, 8, 11, ${alpha.toFixed(3)})`;
+        ctx.lineWidth = seg.width;
+        ctx.beginPath();
+        ctx.moveTo(seg.x1, seg.y1);
+        ctx.lineTo(seg.x2, seg.y2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    return {
+      update,
+      draw,
+      reset,
+      count: () => segments.length,
+      segments: () => segments
+    };
+  }
+
   function createRenderer(canvas, config) {
     const ctx = canvas.getContext('2d', { alpha: false });
     const hudPanel = typeof document !== 'undefined' ? document.getElementById('hud') : null;
@@ -215,6 +344,9 @@
       track: null
     };
     let lastStats = { carsDrawn: 0, width: 0, height: 0, scale: 1 };
+    const skidMarks = createSkidMarks(config);
+    let skidClipTrack = null;
+    let skidClipPath = null;
 
     function resize() {
       dpr = Math.max(1, Math.min(2.5, window.devicePixelRatio || 1));
@@ -768,6 +900,22 @@
         ctx.scale(camera.scale, camera.scale);
         ctx.translate(-camera.centerX, -camera.centerY);
         drawTrack(track);
+        skidMarks.update(state);
+        if (skidMarks.count()) {
+          if (skidClipTrack !== track) {
+            const clip = new Path2D();
+            const outer = worldPath(track.outerLoop);
+            const inner = worldPath(track.innerLoop);
+            clip.addPath(outer);
+            clip.addPath(inner);
+            skidClipTrack = track;
+            skidClipPath = clip;
+          }
+          ctx.save();
+          ctx.clip(skidClipPath, 'evenodd');
+          skidMarks.draw(ctx);
+          ctx.restore();
+        }
 
         if (state.cars) {
           const leaderIndex =
@@ -805,6 +953,7 @@
         : null;
       lastStats = {
         carsDrawn,
+        skidSegments: skidMarks.count(),
         width: cssWidth,
         height: cssHeight,
         scale: camera.scale,
@@ -860,5 +1009,6 @@
   }
 
   Racer.viewGeometry = viewGeometry;
+  Racer.createSkidMarks = createSkidMarks;
   Racer.createRenderer = createRenderer;
 })(typeof globalThis !== 'undefined' ? (globalThis.Racer = globalThis.Racer || {}) : this);

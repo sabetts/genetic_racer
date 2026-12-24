@@ -80,6 +80,9 @@
       cameraResetSmoothTime: 0.22,
       cameraResetMaxSpeed: 5200,
       cameraResetSeconds: 0.8,
+      skidThreshold: 0.14,
+      skidFadeSeconds: 8,
+      skidMaxSegments: 2000,
       minimapWidth: 248,
       minimapHeight: 156
     }

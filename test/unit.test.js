@@ -279,6 +279,60 @@ test('front-wheel torque accelerates the car without spinning in place', () => {
   assert.ok(Math.abs(car.heading) < 0.05, `heading ${car.heading}`);
 });
 
+test('skid marks record drifting tires, persist, fade, and reset', () => {
+  const { Racer, config } = setup();
+  const marks = Racer.createSkidMarks(config);
+  const track = {};
+  const car = {
+    x: 0,
+    y: 0,
+    heading: 0,
+    alive: true,
+    finished: false,
+    slipAngle: 0.4,
+    vx: 200,
+    vy: 40,
+    steer: 0
+  };
+  const state = { track, cars: [car], runToken: 1, dtSim: config.sim.dt };
+
+  marks.update(state);
+  assert.equal(marks.count(), 0, 'first contact only establishes a trail origin');
+
+  car.x = 10;
+  marks.update(state);
+  assert.equal(marks.count(), 2, 'both front tires should leave marks');
+  const seg = marks.segments()[0];
+  assert.ok(seg.width > 1, `width ${seg.width}`);
+  assert.ok(seg.alpha > 0.2, `alpha ${seg.alpha}`);
+
+  marks.update({ track, cars: [], runToken: 1, dtSim: 0 });
+  assert.equal(marks.count(), 2, 'marks should remain after the car disappears');
+
+  car.slipAngle = 0.02;
+  car.x = 20;
+  marks.update(state);
+  assert.equal(marks.count(), 2, 'grippy driving should not add marks');
+
+  car.slipAngle = 0.4;
+  marks.update(state);
+  assert.equal(marks.count(), 2, 'new drift starts a fresh trail');
+  car.x = 30;
+  marks.update(state);
+  assert.equal(marks.count(), 4);
+
+  marks.update({ track, cars: [], runToken: 1, dtSim: 100 });
+  assert.equal(marks.count(), 0, 'marks should fade after their lifetime');
+
+  car.x = 40;
+  marks.update(state);
+  car.x = 50;
+  marks.update(state);
+  assert.ok(marks.count() > 0);
+  marks.update({ track, cars: [], runToken: 2, dtSim: 0 });
+  assert.equal(marks.count(), 0, 'new run clears marks');
+});
+
 test('episode results are deterministic for the same genomes', () => {
   const { Racer, config, track } = setup();
   const sizes = Racer.nn.layerSizes(config);
