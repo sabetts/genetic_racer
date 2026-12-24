@@ -228,10 +228,6 @@ button.active {
   z-index: 2;
 }
 
-.tune-head {
-  display: none;
-}
-
 .tune-body {
   display: flex;
   flex-direction: column;
@@ -715,11 +711,7 @@ body.headless.tune-open #tunePanel {
 
   #controls button,
   #controls select,
-  #controls input,
-  #btnBrainClose,
-  #btnTuneClose,
-  #btnMapClose,
-  #btnRunClose {
+  #controls input {
     min-height: 44px;
   }
 
@@ -743,12 +735,6 @@ body.headless.tune-open #tunePanel {
     justify-content: space-between;
     gap: 10px;
     margin-bottom: 8px;
-  }
-
-  button.sheet-close {
-    min-width: 44px;
-    padding: 6px 10px;
-    font-size: 12px;
   }
 
   .mobile-only {
@@ -888,13 +874,6 @@ body.headless.tune-open #tunePanel {
       440px
     );
     padding: 10px 12px;
-  }
-
-  .tune-head {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    min-height: 44px;
   }
 
   .tune-body {

@@ -235,10 +235,6 @@ button.active {
   z-index: 2;
 }
 
-.tune-head {
-  display: none;
-}
-
 .tune-body {
   display: flex;
   flex-direction: column;
@@ -722,11 +718,7 @@ body.headless.tune-open #tunePanel {
 
   #controls button,
   #controls select,
-  #controls input,
-  #btnBrainClose,
-  #btnTuneClose,
-  #btnMapClose,
-  #btnRunClose {
+  #controls input {
     min-height: 44px;
   }
 
@@ -750,12 +742,6 @@ body.headless.tune-open #tunePanel {
     justify-content: space-between;
     gap: 10px;
     margin-bottom: 8px;
-  }
-
-  button.sheet-close {
-    min-width: 44px;
-    padding: 6px 10px;
-    font-size: 12px;
   }
 
   .mobile-only {
@@ -895,13 +881,6 @@ body.headless.tune-open #tunePanel {
       440px
     );
     padding: 10px 12px;
-  }
-
-  .tune-head {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    min-height: 44px;
   }
 
   .tune-body {
@@ -1120,7 +1099,6 @@ body.headless.tune-open #tunePanel {
       <span class="brain-tools">
         <span id="brainCar" class="brain-car">—</span>
         <button id="btnBrainAuto" class="mini" type="button" title="Toggle adaptive gain and live edge signals">FIXED</button>
-        <button id="btnBrainClose" class="sheet-close mobile-only" type="button" aria-label="Close network panel">Close</button>
       </span>
     </div>
     <div id="brainMeta" class="brain-meta">waiting for a leader</div>
@@ -1129,9 +1107,6 @@ body.headless.tune-open #tunePanel {
   </div>
 
   <div id="tunePanel" class="panel">
-    <div class="tune-head">
-      <button id="btnTuneClose" class="sheet-close mobile-only" type="button" aria-label="Close tuning panel">Close</button>
-    </div>
     <div id="tuneBody" class="tune-body"></div>
     <div class="tune-foot">
       <button id="btnTuneRandom" type="button" title="Randomize every knob">Randomize</button>
@@ -1142,7 +1117,6 @@ body.headless.tune-open #tunePanel {
   <div id="mapPanel" class="panel">
     <div class="sheet-head">
       <span class="sheet-title">MAP</span>
-      <button id="btnMapClose" class="sheet-close" type="button" aria-label="Close map panel">Close</button>
     </div>
     <canvas id="minimap"></canvas>
     <div class="map-foot"><span id="mapCars">0 cars</span></div>
@@ -1164,7 +1138,6 @@ body.headless.tune-open #tunePanel {
     <div id="runSheet" class="sheet" role="dialog" aria-label="Run settings">
       <div class="sheet-head">
         <span class="sheet-title">RUN SETTINGS</span>
-        <button id="btnRunClose" class="sheet-close" type="button" aria-label="Close run settings">Close</button>
       </div>
       <div class="run-controls">
         <label class="run-field">
@@ -5511,20 +5484,16 @@ body.headless.tune-open #tunePanel {
     popStatus: el('popStatus'),
     track: el('selTrack'),
     brain: el('btnBrain'),
-    brainClose: el('btnBrainClose'),
     brainCar: el('brainCar'),
     brainMeta: el('brainMeta'),
     brainAuto: el('btnBrainAuto'),
     brainLegendLeft: el('brainLegendLeft'),
     brainLegendRight: el('brainLegendRight'),
     map: el('btnMap'),
-    mapClose: el('btnMapClose'),
     mapCars: el('mapCars'),
     more: el('btnMore'),
-    runClose: el('btnRunClose'),
     backdrop: el('sheetBackdrop'),
     tune: el('btnTune'),
-    tuneClose: el('btnTuneClose'),
     tuneRandom: el('btnTuneRandom'),
     tuneReset: el('btnTuneReset'),
     tuneBody: el('tuneBody')
@@ -6431,27 +6400,11 @@ body.headless.tune-open #tunePanel {
   ui.restore.addEventListener('click', restorePopulation);
   ui.brain.addEventListener('click', () => setBrainOpen(!brainOpen));
   ui.tune.addEventListener('click', () => setTuneOpen(!tuneOpen));
-  ui.tuneClose.addEventListener('click', () => {
-    setTuneOpen(false);
-    ui.tune.focus();
-  });
   ui.tuneRandom.addEventListener('click', randomizeTune);
   ui.tuneReset.addEventListener('click', resetTune);
-  ui.brainClose.addEventListener('click', () => {
-    setBrainOpen(false);
-    ui.brain.focus();
-  });
   ui.brainAuto.addEventListener('click', toggleAuto);
   ui.map.addEventListener('click', () => setMapOpen(!mapOpen));
-  ui.mapClose.addEventListener('click', () => {
-    setMapOpen(false);
-    ui.map.focus();
-  });
   ui.more.addEventListener('click', () => setMoreOpen(!moreOpen));
-  ui.runClose.addEventListener('click', () => {
-    setMoreOpen(false);
-    ui.more.focus();
-  });
   ui.backdrop.addEventListener('click', () => closeCompactSheets(true));
   ui.camera.addEventListener('click', toggleCamera);
   ui.runTime.addEventListener('change', (e) => applyTimeSetting(e.target.value));

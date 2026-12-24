@@ -62,20 +62,16 @@
     popStatus: el('popStatus'),
     track: el('selTrack'),
     brain: el('btnBrain'),
-    brainClose: el('btnBrainClose'),
     brainCar: el('brainCar'),
     brainMeta: el('brainMeta'),
     brainAuto: el('btnBrainAuto'),
     brainLegendLeft: el('brainLegendLeft'),
     brainLegendRight: el('brainLegendRight'),
     map: el('btnMap'),
-    mapClose: el('btnMapClose'),
     mapCars: el('mapCars'),
     more: el('btnMore'),
-    runClose: el('btnRunClose'),
     backdrop: el('sheetBackdrop'),
     tune: el('btnTune'),
-    tuneClose: el('btnTuneClose'),
     tuneRandom: el('btnTuneRandom'),
     tuneReset: el('btnTuneReset'),
     tuneBody: el('tuneBody')
@@ -982,27 +978,11 @@
   ui.restore.addEventListener('click', restorePopulation);
   ui.brain.addEventListener('click', () => setBrainOpen(!brainOpen));
   ui.tune.addEventListener('click', () => setTuneOpen(!tuneOpen));
-  ui.tuneClose.addEventListener('click', () => {
-    setTuneOpen(false);
-    ui.tune.focus();
-  });
   ui.tuneRandom.addEventListener('click', randomizeTune);
   ui.tuneReset.addEventListener('click', resetTune);
-  ui.brainClose.addEventListener('click', () => {
-    setBrainOpen(false);
-    ui.brain.focus();
-  });
   ui.brainAuto.addEventListener('click', toggleAuto);
   ui.map.addEventListener('click', () => setMapOpen(!mapOpen));
-  ui.mapClose.addEventListener('click', () => {
-    setMapOpen(false);
-    ui.map.focus();
-  });
   ui.more.addEventListener('click', () => setMoreOpen(!moreOpen));
-  ui.runClose.addEventListener('click', () => {
-    setMoreOpen(false);
-    ui.more.focus();
-  });
   ui.backdrop.addEventListener('click', () => closeCompactSheets(true));
   ui.camera.addEventListener('click', toggleCamera);
   ui.runTime.addEventListener('change', (e) => applyTimeSetting(e.target.value));

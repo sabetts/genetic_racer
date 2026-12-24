@@ -1593,11 +1593,11 @@ test('compact map, network, and run sheets work by touch and stay exclusive', as
   assert.equal(state.expanded.btnMore, 'false');
   assert.equal(state.brainStats.nodes, 43);
   assert.equal(state.brainStats.edges, 420);
-  assert.ok(state.brainTargets.length >= 2, 'network header controls should be visible');
+  assert.ok(state.brainTargets.length >= 1, 'network header controls should be visible');
   assert.ok(state.brainTargets.every((target) => target.height >= 44 && target.width >= 44));
   await page.screenshot({ path: path.join(ARTIFACTS, 'e2e-mobile-brain.png') });
 
-  await page.tap('#btnBrainClose');
+  await page.tap('#btnBrain');
   await page.waitForTimeout(60);
   state = await snap();
   assert.equal(state.bodyClass.includes('sheet-open'), false);
@@ -1620,7 +1620,7 @@ test('compact map, network, and run sheets work by touch and stay exclusive', as
   assert.equal(state.timeLabel, 'Time limit');
   assert.equal(state.timeFontSize, 16);
   assert.equal(state.lapWrapDisplay, 'none');
-  for (const id of ['btnRunClose', 'selTime', 'btnRestart', 'btnSave', 'btnRestore']) {
+  for (const id of ['selTime', 'btnRestart', 'btnSave', 'btnRestore']) {
     const target = state.runTargets.find((item) => item.id === id);
     assert.ok(target, `${id} should be visible in the run sheet`);
     assert.ok(target.width >= 44 && target.height >= 44, `${id} target too small`);
@@ -1645,7 +1645,7 @@ test('compact map, network, and run sheets work by touch and stay exclusive', as
   assert.equal(state.run.display, 'none');
   assert.equal(state.map.display, 'block');
 
-  await page.tap('#btnMapClose');
+  await page.tap('#btnMap');
   await page.waitForTimeout(60);
   state = await snap();
   assert.equal(state.bodyClass.includes('sheet-open'), false);
@@ -1934,7 +1934,7 @@ test('compact tune sheet is touch friendly, exclusive, and dismissible', { timeo
   assert.equal(adjacency.mapBefore, true);
   await page.screenshot({ path: path.join(ARTIFACTS, 'e2e-mobile-tune.png') });
 
-  await page.tap('#btnTuneClose');
+  await page.tap('#btnTune');
   await page.waitForTimeout(80);
   state = await measure();
   assert.doesNotMatch(state.bodyClass, /\btune-open\b/);
@@ -2252,7 +2252,7 @@ test('switching between compact and desktop layouts resets panels and reflows th
   assert.ok(state.run.y >= 0 && state.run.x >= 0 && state.run.right <= state.viewport.width);
   assert.ok(Math.abs(state.render.height - state.stage.height) <= 1);
 
-  await page.click('#btnRunClose');
+  await page.click('#btnMore');
   await page.waitForTimeout(60);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.waitForFunction(
