@@ -179,9 +179,12 @@
   function createSkidMarks(config) {
     const cc = config.car;
     const frontAxle = cc.wheelBase * 0.4;
+    const rearAxle = cc.wheelBase - frontAxle;
     const tireWidth = Math.max(2.5, cc.width * 0.22);
     const tireY = Math.max(0, cc.width / 2 - tireWidth / 2 - 1.2);
-    const threshold = config.render.skidThreshold != null ? config.render.skidThreshold : 0.14;
+    const threshold = config.render.skidThreshold != null ? config.render.skidThreshold : 0.1;
+    const minSpeed = config.render.skidMinSpeed != null ? config.render.skidMinSpeed : 65;
+    const minLateral = config.render.skidMinLateral != null ? config.render.skidMinLateral : 12;
     const fadeSeconds = config.render.skidFadeSeconds || 8;
     const maxSegments = config.render.skidMaxSegments || 2000;
     const maxJump = Math.max(cc.length * 2.5, 60);
@@ -239,13 +242,26 @@
           if (car) previous.delete(car);
           continue;
         }
-        const slip = Math.abs(car.slipAngle || 0);
-        const speed = Math.hypot(car.vx || 0, car.vy || 0);
-        if (slip <= threshold || speed < 25) {
+        const bodySlip = Math.abs(car.slipAngle || 0);
+        const slip = Math.max(
+          bodySlip,
+          Math.abs(car.frontSlip || 0),
+          Math.abs(car.rearSlip || 0)
+        );
+        const vx = car.vx || 0;
+        const vy = car.vy || 0;
+        const yawRate = car.yawRate || 0;
+        const speed = Math.hypot(vx, vy);
+        const lateralSpeed = Math.max(
+          Math.abs(vy),
+          Math.abs(vy + frontAxle * yawRate),
+          Math.abs(vy - rearAxle * yawRate)
+        );
+        if (slip <= threshold || speed < minSpeed || lateralSpeed < minLateral) {
           previous.delete(car);
           continue;
         }
-        const intensity = clamp((slip - threshold) / 0.35, 0, 1);
+        const intensity = clamp((slip - threshold) / 0.3, 0, 1);
         const current = contacts(car);
         const old = previous.get(car);
         previous.set(car, current);

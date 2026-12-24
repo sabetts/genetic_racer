@@ -668,6 +668,8 @@
         vy: car.vy,
         yawRate: car.yawRate,
         slipAngle: car.slipAngle,
+        frontSlip: car.frontSlip,
+        rearSlip: car.rearSlip,
         steer: car.steer,
         throttle: car.throttle,
         brake: car.brake,

@@ -23,6 +23,8 @@
       vy: 0,
       yawRate: 0,
       slipAngle: 0,
+      frontSlip: 0,
+      rearSlip: 0,
       steer: 0,
       throttle: 0,
       brake: 0,
@@ -88,6 +90,8 @@
 
         const frontSlip = clamp(Math.atan2(vy + frontDist * r, vRef) - delta, -1.1, 1.1);
         const rearSlip = clamp(Math.atan2(vy - rearDist * r, vRef), -1.1, 1.1);
+        car.frontSlip = frontSlip;
+        car.rearSlip = rearSlip;
 
         const engineForce = throttle * cc.accel * CAR_MASS;
         const brakeForce = brake * cc.brakeDecel * CAR_MASS;

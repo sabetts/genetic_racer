@@ -331,6 +331,42 @@ test('skid marks record drifting tires, persist, fade, and reset', () => {
   assert.ok(marks.count() > 0);
   marks.update({ track, cars: [], runToken: 2, dtSim: 0 });
   assert.equal(marks.count(), 0, 'new run clears marks');
+
+  const tireMarks = Racer.createSkidMarks(config);
+  const cornerCar = {
+    x: 0,
+    y: 0,
+    heading: 0,
+    alive: true,
+    finished: false,
+    slipAngle: 0.02,
+    frontSlip: 0.05,
+    rearSlip: 0.18,
+    vx: 140,
+    vy: 2,
+    yawRate: 1.5,
+    steer: 0
+  };
+  const cornerState = { track, cars: [cornerCar], runToken: 3, dtSim: config.sim.dt };
+  tireMarks.update(cornerState);
+  cornerCar.x = 10;
+  tireMarks.update(cornerState);
+  assert.equal(tireMarks.count(), 2, 'tire slip should emit marks even with low body slip');
+
+  const slowMarks = Racer.createSkidMarks(config);
+  const slowCar = Object.assign({}, cornerCar, {
+    x: 0,
+    slipAngle: 0.4,
+    rearSlip: 0.4,
+    vx: 40,
+    vy: 30,
+    yawRate: 0
+  });
+  const slowState = { track, cars: [slowCar], runToken: 4, dtSim: config.sim.dt };
+  slowMarks.update(slowState);
+  slowCar.x = 5;
+  slowMarks.update(slowState);
+  assert.equal(slowMarks.count(), 0, 'slow launch wiggles should not leave marks');
 });
 
 test('episode results are deterministic for the same genomes', () => {
