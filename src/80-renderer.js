@@ -675,6 +675,9 @@
 
       const len = config.car.length;
       const wid = config.car.width;
+      const frontAxle = config.car.wheelBase * 0.4;
+      const tireLength = Math.max(5, len * 0.28);
+      const tireWidth = Math.max(2.5, wid * 0.22);
 
       const hue = (index * 47) % 360;
       ctx.fillStyle = car.alive ? `hsla(${hue}, 38%, 62%, 0.7)` : 'rgba(90, 100, 110, 0.35)';
@@ -683,17 +686,23 @@
         ctx.shadowBlur = 14;
       }
 
-      ctx.beginPath();
-      ctx.moveTo((len / 2) * s, 0);
-      ctx.lineTo((-len / 2) * s, (wid / 2) * s);
-      ctx.lineTo((-len / 2) * s, (-wid / 2) * s);
-      ctx.closePath();
-      ctx.fill();
+      ctx.fillRect((-len / 2) * s, (-wid / 2) * s, len * s, wid * s);
 
       if (isBest) {
         ctx.strokeStyle = 'rgba(22, 28, 34, 0.9)';
         ctx.lineWidth = 1.5;
-        ctx.stroke();
+        ctx.strokeRect((-len / 2) * s, (-wid / 2) * s, len * s, wid * s);
+      }
+
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = car.alive ? '#10161d' : 'rgba(58, 66, 75, 0.5)';
+      const tireY = (wid / 2 + tireWidth * 0.35) * s;
+      for (const side of [-1, 1]) {
+        ctx.save();
+        ctx.translate(frontAxle * s, side * tireY);
+        ctx.rotate(car.steer || 0);
+        ctx.fillRect((-tireLength / 2) * s, (-tireWidth / 2) * s, tireLength * s, tireWidth * s);
+        ctx.restore();
       }
       ctx.restore();
     }
