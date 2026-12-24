@@ -4888,7 +4888,7 @@ body.headless.tune-open #tunePanel {
 
       ctx.shadowBlur = 0;
       ctx.fillStyle = car.alive ? '#10161d' : 'rgba(58, 66, 75, 0.5)';
-      const tireY = (wid / 2 + tireWidth * 0.35) * s;
+      const tireY = Math.max(0, wid / 2 - tireWidth / 2 - 1.2) * s;
       for (const side of [-1, 1]) {
         ctx.save();
         ctx.translate(frontAxle * s, side * tireY);
