@@ -34,7 +34,7 @@
       brakeDecel: 520,
       drag: 0.5,
       rolling: 18,
-      surfaceGrip: 0.55,
+      surfaceGrip: 0.5,
       stuckSeconds: 2.5
     },
 
