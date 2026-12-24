@@ -201,6 +201,84 @@ test('car spawns inside the track with bounded sensors and accelerates', () => {
   assert.ok(car.maxProgress > 10, `progress ${car.maxProgress}`);
 });
 
+test('slippery front-driven car drifts when cornering too fast', () => {
+  const { Racer, config } = setup();
+  const track = {
+    startX: 0,
+    startY: 0,
+    startHeading: 0,
+    startIndex: 0,
+    totalLength: 100000,
+    raycast: () => config.sensors.range,
+    collisionAt: () => null,
+    nearest: (x, y) => ({ index: 0, progress: x, lateral: y }),
+    tangentX: [1],
+    tangentY: [0],
+    halfWidths: [100],
+    halfWidth: 100
+  };
+
+  function corner(speed, steerRad, grip) {
+    const local = JSON.parse(JSON.stringify(config));
+    local.car.surfaceGrip = grip;
+    const car = Racer.spawnCar(track, local);
+    car.speed = speed;
+    car.vx = speed;
+    let maxSlip = 0;
+    for (let i = 0; i < 45; i++) {
+      car.update(
+        { steer: steerRad / local.car.maxSteer, throttle: 0, brake: 0 },
+        local.sim.dt
+      );
+      maxSlip = Math.max(maxSlip, Math.abs(car.slipAngle));
+    }
+    return { car, maxSlip };
+  }
+
+  const grip = config.car.surfaceGrip;
+  const slow = corner(80, 0.15, grip);
+  const fast = corner(300, 0.15, grip);
+  const grippy = corner(300, 0.15, 1.2);
+
+  assert.ok(Math.abs(slow.car.slipAngle) < 0.15, `slow slip ${slow.car.slipAngle}`);
+  assert.ok(fast.maxSlip > 0.35, `fast max slip ${fast.maxSlip}`);
+  assert.ok(Math.abs(fast.car.slipAngle) > 0.3, `sustained fast slip ${fast.car.slipAngle}`);
+  assert.ok(
+    Math.abs(grippy.car.slipAngle) < Math.abs(fast.car.slipAngle) * 0.5,
+    `grippy slip ${grippy.car.slipAngle} vs slippery ${fast.car.slipAngle}`
+  );
+});
+
+test('front-wheel torque accelerates the car without spinning in place', () => {
+  const { Racer, config } = setup();
+  const track = {
+    startX: 0,
+    startY: 0,
+    startHeading: 0,
+    startIndex: 0,
+    totalLength: 100000,
+    raycast: () => config.sensors.range,
+    collisionAt: () => null,
+    nearest: (x, y) => ({ index: 0, progress: x, lateral: y }),
+    tangentX: [1],
+    tangentY: [0],
+    halfWidths: [100],
+    halfWidth: 100
+  };
+  const car = Racer.spawnCar(track, config);
+  for (let i = 0; i < 30; i++) {
+    car.update({ steer: 1, throttle: 0, brake: 0 }, config.sim.dt);
+  }
+  assert.ok(Math.abs(car.heading) < 1e-6, 'steering at rest must not spin the car');
+  assert.equal(car.speed, 0);
+  for (let i = 0; i < 60; i++) {
+    car.update({ steer: 0, throttle: 1, brake: 0 }, config.sim.dt);
+  }
+  assert.ok(car.speed > 50, `speed ${car.speed}`);
+  assert.ok(car.x > 20, `distance ${car.x}`);
+  assert.ok(Math.abs(car.heading) < 0.05, `heading ${car.heading}`);
+});
+
 test('episode results are deterministic for the same genomes', () => {
   const { Racer, config, track } = setup();
   const sizes = Racer.nn.layerSizes(config);

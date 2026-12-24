@@ -1196,6 +1196,7 @@ body.headless.tune-open #tunePanel {
       brakeDecel: 520,
       drag: 0.5,
       rolling: 18,
+      surfaceGrip: 0.55,
       stuckSeconds: 2.5
     },
 
@@ -2656,6 +2657,13 @@ body.headless.tune-open #tunePanel {
 
   const { clamp, normalizeAngle } = Racer.math;
   const DEG = Math.PI / 180;
+  const CAR_MASS = 1;
+  const GRAVITY = 700;
+  const FRONT_WEIGHT = 0.6;
+  const FRONT_CORNERING = 2600;
+  const REAR_CORNERING = 700;
+  const LOW_SPEED_GRIP = 25;
+  const SUBSTEPS = 2;
 
   function spawnCar(track, config, options) {
     const cc = config.car;
@@ -2665,6 +2673,10 @@ body.headless.tune-open #tunePanel {
       y: options && options.y != null ? options.y : track.startY,
       heading: yaw,
       speed: 0,
+      vx: 0,
+      vy: 0,
+      yawRate: 0,
+      slipAngle: 0,
       steer: 0,
       throttle: 0,
       brake: 0,
@@ -2707,17 +2719,84 @@ body.headless.tune-open #tunePanel {
       const steerDelta = clamp(steerTarget - car.steer, -cc.steerRate * dt, cc.steerRate * dt);
       car.steer += steerDelta;
 
-      let accel = throttle * cc.accel - brake * cc.brakeDecel;
-      accel -= cc.drag * car.speed;
-      if (car.speed > 0) accel -= cc.rolling;
-      car.speed = clamp(car.speed + accel * dt, 0, cc.maxSpeed);
+      const frontDist = cc.wheelBase * (1 - FRONT_WEIGHT);
+      const rearDist = cc.wheelBase - frontDist;
+      const inertia = (CAR_MASS * (cc.length * cc.length + cc.width * cc.width)) / 12;
+      const grip = Math.max(0.05, cc.surfaceGrip != null ? cc.surfaceGrip : 1);
+      const frontLoad = CAR_MASS * GRAVITY * (rearDist / cc.wheelBase);
+      const rearLoad = CAR_MASS * GRAVITY * (frontDist / cc.wheelBase);
+      const frontLimit = grip * frontLoad;
+      const rearLimit = grip * rearLoad;
+      const h = dt / SUBSTEPS;
 
-      if (car.speed > 0.01) {
-        const yawRate = (car.speed / cc.wheelBase) * Math.tan(car.steer);
-        car.heading = normalizeAngle(car.heading + yawRate * dt);
-        car.x += Math.cos(car.heading) * car.speed * dt;
-        car.y += Math.sin(car.heading) * car.speed * dt;
+      for (let step = 0; step < SUBSTEPS; step++) {
+        const vx = car.vx;
+        const vy = car.vy;
+        const r = car.yawRate;
+        const speedMagnitude = Math.hypot(vx, vy);
+        const vRef = Math.max(vx, LOW_SPEED_GRIP);
+        const gripBlend = clamp(speedMagnitude / LOW_SPEED_GRIP, 0, 1);
+        const delta = car.steer;
+        const cosD = Math.cos(delta);
+        const sinD = Math.sin(delta);
+
+        const frontSlip = clamp(Math.atan2(vy + frontDist * r, vRef) - delta, -1.1, 1.1);
+        const rearSlip = clamp(Math.atan2(vy - rearDist * r, vRef), -1.1, 1.1);
+
+        const engineForce = throttle * cc.accel * CAR_MASS;
+        const brakeForce = brake * cc.brakeDecel * CAR_MASS;
+        let frontLong = engineForce - brakeForce * 0.6;
+        let frontLat = -FRONT_CORNERING * frontSlip * gripBlend;
+        const frontMag = Math.hypot(frontLong, frontLat);
+        if (frontMag > frontLimit) {
+          const scale = frontLimit / Math.max(frontMag, 1e-6);
+          frontLong *= scale;
+          frontLat *= scale;
+        }
+
+        let rearLong = -brakeForce * 0.4;
+        let rearLat = -REAR_CORNERING * rearSlip * gripBlend;
+        const rearMag = Math.hypot(rearLong, rearLat);
+        if (rearMag > rearLimit) {
+          const scale = rearLimit / Math.max(rearMag, 1e-6);
+          rearLong *= scale;
+          rearLat *= scale;
+        }
+
+        const frontBodyX = frontLong * cosD - frontLat * sinD;
+        const frontBodyY = frontLong * sinD + frontLat * cosD;
+        let forceX = frontBodyX + rearLong;
+        const forceY = frontBodyY + rearLat;
+        forceX -= cc.drag * vx;
+        if (Math.abs(vx) > 0.01) forceX -= cc.rolling * CAR_MASS * Math.sign(vx);
+
+        const yawTorque =
+          frontDist * frontBodyY - rearDist * rearLat;
+        let nextVx = vx + (forceX / CAR_MASS + r * vy) * h;
+        let nextVy = vy + (forceY / CAR_MASS - r * vx) * h;
+        let nextR = r + (yawTorque / inertia) * h;
+
+        if (throttle < 0.01 && brake < 0.01 && speedMagnitude < LOW_SPEED_GRIP) {
+          const settle = Math.exp(-8 * h);
+          nextVy *= settle;
+          nextR *= settle;
+        }
+        if (nextVx < 0) nextVx = 0;
+        if (nextVx > cc.maxSpeed) nextVx = cc.maxSpeed;
+
+        const headingMid = car.heading + nextR * h * 0.5;
+        const cosH = Math.cos(headingMid);
+        const sinH = Math.sin(headingMid);
+        car.x += (nextVx * cosH - nextVy * sinH) * h;
+        car.y += (nextVx * sinH + nextVy * cosH) * h;
+        car.heading = normalizeAngle(car.heading + nextR * h);
+        car.vx = nextVx;
+        car.vy = nextVy;
+        car.yawRate = nextR;
       }
+
+      car.speed = Math.max(0, car.vx);
+      car.slipAngle = Math.atan2(car.vy, Math.max(car.vx, LOW_SPEED_GRIP));
 
       const hit = track.collisionAt(car.x, car.y, cc.radius);
       if (hit) {
@@ -2741,7 +2820,7 @@ body.headless.tune-open #tunePanel {
       if (car.progress > car.maxProgress) car.maxProgress = car.progress;
       car.laps = Math.floor(car.maxProgress / track.totalLength);
 
-      if (car.speed < 3) {
+      if (Math.hypot(car.vx, car.vy) < 3) {
         car.stuckSteps++;
         if (car.stuckSteps > (cc.stuckSeconds || 2.5) / dt) {
           car.alive = false;
@@ -3827,6 +3906,9 @@ body.headless.tune-open #tunePanel {
         y: car.y,
         heading: car.heading,
         speed: car.speed,
+        vy: car.vy,
+        yawRate: car.yawRate,
+        slipAngle: car.slipAngle,
         steer: car.steer,
         throttle: car.throttle,
         brake: car.brake,
