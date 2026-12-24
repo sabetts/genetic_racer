@@ -708,7 +708,7 @@ test('tuning clamps values and refuses to disable every input', () => {
     nn: { hidden: [0], hiddenActivation: 'bogus' },
     sensors: { range: 9999 },
     sim: { decisionEvery: 0 },
-    car: { maxSpeed: 99999, maxSteer: 100 }
+    car: { maxSpeed: 99999, maxSteer: 100, surfaceGrip: 99 }
   });
   const ranges = Racer.tuning.ranges;
   assert.equal(config.ga.population, ranges.population[0]);
@@ -724,6 +724,7 @@ test('tuning clamps values and refuses to disable every input', () => {
   assert.equal(config.sim.decisionEvery, ranges.decisionEvery[0]);
   assert.equal(config.car.maxSpeed, ranges.maxSpeed[1]);
   assert.ok(Math.abs(config.car.maxSteer - (ranges.maxSteerDeg[1] * Math.PI) / 180) < 1e-9);
+  assert.equal(config.car.surfaceGrip, ranges.surfaceGrip[1]);
   assert.equal(clamped.restarted, true);
 
   harness.applyTuning({

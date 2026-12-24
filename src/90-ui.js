@@ -626,6 +626,7 @@
       'tune-car-steer',
       Math.round((tuning.car.maxSteer * 180) / Math.PI)
     );
+    syncTuneControl('tune-car-grip', tuning.car.surfaceGrip);
   }
 
   function applyTune(patch, options) {
@@ -900,6 +901,17 @@
       value: steerDeg,
       format: (value) => `${value}\u00b0`,
       onInput: (value) => applyTune({ car: { maxSteer: (value * Math.PI) / 180 } })
+    });
+    tuneRange(car, {
+      id: 'tune-car-grip',
+      label: 'Surface grip',
+      tip: 'Tire grip on the track; lower values make fast corners slide more',
+      min: ranges.surfaceGrip[0],
+      max: ranges.surfaceGrip[1],
+      step: 0.05,
+      value: tuning.car.surfaceGrip,
+      format: (value) => Number(value).toFixed(2),
+      onInput: (value) => applyTune({ car: { surfaceGrip: value } })
     });
 
     syncTuneValues(tuning);

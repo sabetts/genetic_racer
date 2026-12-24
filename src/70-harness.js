@@ -348,7 +348,8 @@
           maxSpeed: config.car.maxSpeed,
           accel: config.car.accel,
           brakeDecel: config.car.brakeDecel,
-          maxSteer: config.car.maxSteer
+          maxSteer: config.car.maxSteer,
+          surfaceGrip: config.car.surfaceGrip
         }
       };
     }
@@ -503,6 +504,11 @@
         steerRange,
         config.car.maxSteer
       );
+      next.car.surfaceGrip = clampTuningNumber(
+        next.car.surfaceGrip,
+        ranges.surfaceGrip,
+        config.car.surfaceGrip
+      );
       return next;
     }
 
@@ -610,7 +616,8 @@
           maxSpeed: round(150, 500),
           accel: round(80, 350),
           brakeDecel: round(200, 800),
-          maxSteer: (between(20, 55) * Math.PI) / 180
+          maxSteer: (between(20, 55) * Math.PI) / 180,
+          surfaceGrip: between(0.3, 1.1)
         }
       });
     }

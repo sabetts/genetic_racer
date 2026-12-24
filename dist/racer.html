@@ -228,7 +228,7 @@ button.active {
   top: 14px;
   right: 14px;
   width: 392px;
-  max-height: calc(100% - var(--mobile-dock-height, 49px) - 36px);
+  max-height: calc(100% - var(--mobile-dock-height, 49px) - 24px);
   display: flex;
   flex-direction: column;
   padding: 10px 12px;
@@ -1264,7 +1264,8 @@ body.headless.tune-open #tunePanel {
       maxSpeed: [100, 600],
       accel: [50, 500],
       brakeDecel: [100, 1000],
-      maxSteerDeg: [15, 70]
+      maxSteerDeg: [15, 70],
+      surfaceGrip: [0.15, 1.5]
     }
   };
 })(typeof globalThis !== 'undefined' ? (globalThis.Racer = globalThis.Racer || {}) : this);
@@ -3596,7 +3597,8 @@ body.headless.tune-open #tunePanel {
           maxSpeed: config.car.maxSpeed,
           accel: config.car.accel,
           brakeDecel: config.car.brakeDecel,
-          maxSteer: config.car.maxSteer
+          maxSteer: config.car.maxSteer,
+          surfaceGrip: config.car.surfaceGrip
         }
       };
     }
@@ -3751,6 +3753,11 @@ body.headless.tune-open #tunePanel {
         steerRange,
         config.car.maxSteer
       );
+      next.car.surfaceGrip = clampTuningNumber(
+        next.car.surfaceGrip,
+        ranges.surfaceGrip,
+        config.car.surfaceGrip
+      );
       return next;
     }
 
@@ -3858,7 +3865,8 @@ body.headless.tune-open #tunePanel {
           maxSpeed: round(150, 500),
           accel: round(80, 350),
           brakeDecel: round(200, 800),
-          maxSteer: (between(20, 55) * Math.PI) / 180
+          maxSteer: (between(20, 55) * Math.PI) / 180,
+          surfaceGrip: between(0.3, 1.1)
         }
       });
     }
@@ -6139,6 +6147,7 @@ body.headless.tune-open #tunePanel {
       'tune-car-steer',
       Math.round((tuning.car.maxSteer * 180) / Math.PI)
     );
+    syncTuneControl('tune-car-grip', tuning.car.surfaceGrip);
   }
 
   function applyTune(patch, options) {
@@ -6413,6 +6422,17 @@ body.headless.tune-open #tunePanel {
       value: steerDeg,
       format: (value) => `${value}\u00b0`,
       onInput: (value) => applyTune({ car: { maxSteer: (value * Math.PI) / 180 } })
+    });
+    tuneRange(car, {
+      id: 'tune-car-grip',
+      label: 'Surface grip',
+      tip: 'Tire grip on the track; lower values make fast corners slide more',
+      min: ranges.surfaceGrip[0],
+      max: ranges.surfaceGrip[1],
+      step: 0.05,
+      value: tuning.car.surfaceGrip,
+      format: (value) => Number(value).toFixed(2),
+      onInput: (value) => applyTune({ car: { surfaceGrip: value } })
     });
 
     syncTuneValues(tuning);

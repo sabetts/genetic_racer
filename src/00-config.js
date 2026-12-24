@@ -102,7 +102,8 @@
       maxSpeed: [100, 600],
       accel: [50, 500],
       brakeDecel: [100, 1000],
-      maxSteerDeg: [15, 70]
+      maxSteerDeg: [15, 70],
+      surfaceGrip: [0.15, 1.5]
     }
   };
 })(typeof globalThis !== 'undefined' ? (globalThis.Racer = globalThis.Racer || {}) : this);
