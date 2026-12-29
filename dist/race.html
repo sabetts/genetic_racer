@@ -417,7 +417,7 @@ select.select {
       maxSpeed: 340,
       accel: 200,
       brakeDecel: 520,
-      drag: 0.5,
+      drag: 0.3,
       rolling: 18,
       surfaceGrip: 0.5,
       stuckSeconds: 2.5
@@ -1894,6 +1894,12 @@ select.select {
   const LOW_SPEED_GRIP = 25;
   const SUBSTEPS = 2;
 
+  function steeringScale(speed, config) {
+    const maxSpeed = Math.max(1, config.car.maxSpeed);
+    const ratio = clamp((speed || 0) / maxSpeed, 0, 1);
+    return clamp(1 - ratio * 1.05, 0.12, 1);
+  }
+
   function spawnCar(track, config, options) {
     const cc = config.car;
     const yaw = options && options.heading != null ? options.heading : track.startHeading;
@@ -1946,7 +1952,7 @@ select.select {
       car.throttle = throttle;
       car.brake = brake;
 
-      const steerTarget = steerInput * cc.maxSteer;
+      const steerTarget = steerInput * cc.maxSteer * steeringScale(car.speed, config);
       const steerDelta = clamp(steerTarget - car.steer, -cc.steerRate * dt, cc.steerRate * dt);
       car.steer += steerDelta;
 
@@ -2068,6 +2074,7 @@ select.select {
     return car;
   }
 
+  Racer.carSteerScale = steeringScale;
   Racer.spawnCar = spawnCar;
 })(typeof globalThis !== 'undefined' ? (globalThis.Racer = globalThis.Racer || {}) : this);
 </script>
@@ -2534,8 +2541,12 @@ select.select {
       const ty = track.cy[idx];
       const desired = Math.atan2(ty - car.y, tx - car.x);
       const err = normalizeAngle(desired - car.heading);
+      const steerScale = Racer.carSteerScale
+        ? Racer.carSteerScale(car.speed, config)
+        : 1;
       const steer = clamp(
-        Math.atan2(2 * config.car.wheelBase * Math.sin(err), lookAhead) / config.car.maxSteer,
+        Math.atan2(2 * config.car.wheelBase * Math.sin(err), lookAhead) /
+          (config.car.maxSteer * steerScale),
         -1,
         1
       );

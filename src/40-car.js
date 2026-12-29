@@ -11,6 +11,12 @@
   const LOW_SPEED_GRIP = 25;
   const SUBSTEPS = 2;
 
+  function steeringScale(speed, config) {
+    const maxSpeed = Math.max(1, config.car.maxSpeed);
+    const ratio = clamp((speed || 0) / maxSpeed, 0, 1);
+    return clamp(1 - ratio * 1.05, 0.12, 1);
+  }
+
   function spawnCar(track, config, options) {
     const cc = config.car;
     const yaw = options && options.heading != null ? options.heading : track.startHeading;
@@ -63,7 +69,7 @@
       car.throttle = throttle;
       car.brake = brake;
 
-      const steerTarget = steerInput * cc.maxSteer;
+      const steerTarget = steerInput * cc.maxSteer * steeringScale(car.speed, config);
       const steerDelta = clamp(steerTarget - car.steer, -cc.steerRate * dt, cc.steerRate * dt);
       car.steer += steerDelta;
 
@@ -185,5 +191,6 @@
     return car;
   }
 
+  Racer.carSteerScale = steeringScale;
   Racer.spawnCar = spawnCar;
 })(typeof globalThis !== 'undefined' ? (globalThis.Racer = globalThis.Racer || {}) : this);

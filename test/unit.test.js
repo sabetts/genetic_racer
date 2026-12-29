@@ -237,12 +237,13 @@ test('slippery front-driven car drifts when cornering too fast', () => {
 
   const grip = config.car.surfaceGrip;
   const slow = corner(80, 0.15, grip);
-  const fast = corner(300, 0.15, grip);
-  const grippy = corner(300, 0.15, 1.2);
+  const fast = corner(300, config.car.maxSteer, grip);
+  const grippy = corner(300, config.car.maxSteer, 1.2);
 
   assert.ok(Math.abs(slow.car.slipAngle) < 0.15, `slow slip ${slow.car.slipAngle}`);
-  assert.ok(fast.maxSlip > 0.35, `fast max slip ${fast.maxSlip}`);
-  assert.ok(Math.abs(fast.car.slipAngle) > 0.3, `sustained fast slip ${fast.car.slipAngle}`);
+  assert.ok(fast.maxSlip > 0.25, `fast max slip ${fast.maxSlip}`);
+  assert.ok(Math.abs(fast.car.slipAngle) > 0.2, `sustained fast slip ${fast.car.slipAngle}`);
+  assert.ok(fast.car.speed > 80, `fast car should keep sliding speed ${fast.car.speed}`);
   assert.ok(
     Math.abs(grippy.car.slipAngle) < Math.abs(fast.car.slipAngle) * 0.5,
     `grippy slip ${grippy.car.slipAngle} vs slippery ${fast.car.slipAngle}`

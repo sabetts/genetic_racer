@@ -53,8 +53,12 @@
       const ty = track.cy[idx];
       const desired = Math.atan2(ty - car.y, tx - car.x);
       const err = normalizeAngle(desired - car.heading);
+      const steerScale = Racer.carSteerScale
+        ? Racer.carSteerScale(car.speed, config)
+        : 1;
       const steer = clamp(
-        Math.atan2(2 * config.car.wheelBase * Math.sin(err), lookAhead) / config.car.maxSteer,
+        Math.atan2(2 * config.car.wheelBase * Math.sin(err), lookAhead) /
+          (config.car.maxSteer * steerScale),
         -1,
         1
       );
