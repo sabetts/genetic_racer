@@ -250,6 +250,50 @@ test('slippery front-driven car drifts when cornering too fast', () => {
   );
 });
 
+test('releasing steering settles yaw instead of spinning into a U-turn', () => {
+  const { Racer, config } = setup();
+  const track = {
+    startX: 0,
+    startY: 0,
+    startHeading: 0,
+    startIndex: 0,
+    totalLength: 100000,
+    raycast: () => config.sensors.range,
+    collisionAt: () => null,
+    nearest: (x, y) => ({ index: 0, progress: x, lateral: y }),
+    tangentX: [1],
+    tangentY: [0],
+    halfWidths: [100],
+    halfWidth: 100
+  };
+  const car = Racer.spawnCar(track, config);
+  car.vx = 280;
+  car.speed = 280;
+  for (let i = 0; i < 48; i++) {
+    car.update({ steer: 1, throttle: 1, brake: 0 }, config.sim.dt);
+  }
+  const settledHeading = car.heading;
+  const turnSlip = Math.abs(car.slipAngle);
+  assert.ok(turnSlip > 0.15, `turn should slide before release, slip ${turnSlip}`);
+
+  let extraHeading = 0;
+  let previous = car.heading;
+  for (let i = 0; i < 90; i++) {
+    car.update({ steer: 0, throttle: 1, brake: 0 }, config.sim.dt);
+    extraHeading += Math.atan2(
+      Math.sin(car.heading - previous),
+      Math.cos(car.heading - previous)
+    );
+    previous = car.heading;
+  }
+  assert.ok(
+    Math.abs(extraHeading) < 0.35,
+    `released car should not keep rotating: ${extraHeading}`
+  );
+  assert.ok(Math.abs(car.heading - settledHeading) < 0.35);
+  assert.ok(Math.hypot(car.vx, car.vy) > 150, 'car should keep sliding momentum after release');
+});
+
 test('front-wheel torque accelerates the car without spinning in place', () => {
   const { Racer, config } = setup();
   const track = {

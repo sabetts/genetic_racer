@@ -1892,6 +1892,7 @@ select.select {
   const FRONT_CORNERING = 2600;
   const REAR_CORNERING = 700;
   const LOW_SPEED_GRIP = 25;
+  const COAST_YAW_DAMPING = 1400;
   const SUBSTEPS = 2;
 
   function steeringScale(speed, config) {
@@ -2010,7 +2011,9 @@ select.select {
         if (Math.abs(vx) > 0.01) forceX -= cc.rolling * CAR_MASS * Math.sign(vx);
 
         const yawTorque =
-          frontDist * frontBodyY - rearDist * rearLat;
+          frontDist * frontBodyY -
+          rearDist * rearLat -
+          COAST_YAW_DAMPING * r * clamp(1 - Math.abs(steerInput), 0, 1);
         let nextVx = vx + (forceX / CAR_MASS + r * vy) * h;
         let nextVy = vy + (forceY / CAR_MASS - r * vx) * h;
         let nextR = r + (yawTorque / inertia) * h;
