@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0c1116">
+<title>Racer — Free Drive</title>
+<!--STYLE-->
+</head>
+<body>
+<div id="app">
+  <canvas id="stage"></canvas>
+
+  <div id="hud" class="panel">
+    <div class="race-head">
+      <span class="hud-title">FREE DRIVE</span>
+      <select id="selTrack" class="select" title="Select track" aria-label="Select track"></select>
+    </div>
+    <div class="race-stats">
+      <span class="race-stat">SPD <b id="hudSpeed">0</b></span>
+      <span class="race-stat">LAP <b id="hudLap">1</b> · <b id="hudLapPct">0%</b></span>
+      <span class="race-stat">TIME <b id="hudTime">0.0</b></span>
+    </div>
+    <div id="raceStatus" class="race-status">Use arrow keys to drive</div>
+  </div>
+
+  <div id="controls" class="panel">
+    <div class="race-actions">
+      <button id="btnRaceRestart" type="button" title="Restart on this track">Restart</button>
+      <button id="btnRacePause" type="button" title="Pause or resume">Pause</button>
+      <span class="race-hint">← → steer · ↑ gas · ↓ brake · R restart</span>
+    </div>
+    <div class="touch-controls" aria-label="Touch driving controls">
+      <div class="touch-cluster">
+        <button id="btnLeft" class="touch-btn" type="button" aria-label="Steer left">◀</button>
+        <button id="btnRight" class="touch-btn" type="button" aria-label="Steer right">▶</button>
+      </div>
+      <div class="touch-cluster">
+        <button id="btnBrake" class="touch-btn brake" type="button" aria-label="Brake">BRAKE</button>
+        <button id="btnGas" class="touch-btn gas" type="button" aria-label="Gas">GAS</button>
+      </div>
+    </div>
+  </div>
+</div>
+<!--SCRIPTS-->
+</body>
+</html>

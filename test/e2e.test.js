@@ -2296,3 +2296,234 @@ test('switching between compact and desktop layouts resets panels and reflows th
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('free-drive race page drives with arrow keys and supports restart, tracks, and pause', { timeout: 120000 }, async () => {
+  const fileUrl = pathToFileURL(path.join(__dirname, '..', 'dist', 'race.html')).href + '?track=circuit';
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const errors = [];
+  const failures = [];
+  page.on('pageerror', (error) => errors.push(error.stack || error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+  page.on('requestfailed', (request) => failures.push(request.url()));
+
+  await page.goto(fileUrl, { waitUntil: 'load' });
+  await page.waitForFunction(() => window.Racer && window.Racer.ready);
+
+  let state = await page.evaluate(() => ({
+    mode: Racer.harness.state.mode,
+    trackId: Racer.harness.state.track.id,
+    cars: Racer.harness.state.cars.length,
+    scripts: document.querySelectorAll('script[src]').length,
+    stylesheets: document.querySelectorAll('link[rel="stylesheet"]').length,
+    inlineScripts: document.querySelectorAll('script:not([src])').length,
+    touchDisplay: getComputedStyle(document.querySelector('.touch-controls')).display,
+    start: { x: Racer.track.startX, y: Racer.track.startY }
+  }));
+  assert.equal(state.mode, 'manual');
+  assert.equal(state.trackId, 'circuit');
+  assert.equal(state.cars, 1);
+  assert.equal(state.scripts, 0);
+  assert.equal(state.stylesheets, 0);
+  assert.ok(state.inlineScripts > 0);
+  assert.equal(state.touchDisplay, 'none');
+
+  await page.keyboard.down('ArrowUp');
+  await page.waitForTimeout(500);
+  await page.keyboard.up('ArrowUp');
+  const driven = await page.evaluate(() => {
+    const car = Racer.harness.state.cars[0];
+    return { speed: car.speed, progress: car.maxProgress, alive: car.alive };
+  });
+  assert.ok(driven.speed > 20, `speed ${driven.speed}`);
+  assert.ok(driven.progress > 5, `progress ${driven.progress}`);
+  assert.equal(driven.alive, true);
+
+  await page.keyboard.press('KeyR');
+  await page.waitForTimeout(80);
+  state = await page.evaluate(() => {
+    const car = Racer.harness.state.cars[0];
+    return {
+      x: car.x,
+      y: car.y,
+      speed: car.speed,
+      time: Racer.harness.state.simTime,
+      startX: Racer.track.startX,
+      startY: Racer.track.startY
+    };
+  });
+  assert.equal(state.speed, 0);
+  assert.ok(
+    Math.hypot(state.x - state.startX, state.y - state.startY) < 5,
+    'restart should reset to start'
+  );
+
+  await page.keyboard.down('ArrowUp');
+  await page.keyboard.down('ArrowRight');
+  await page.waitForTimeout(400);
+  await page.keyboard.up('ArrowRight');
+  await page.keyboard.up('ArrowUp');
+  const turning = await page.evaluate(() => {
+    const car = Racer.harness.state.cars[0];
+    return {
+      steer: car.steer,
+      heading: car.heading,
+      held: Racer.race.held,
+      startHeading: Racer.track.startHeading
+    };
+  });
+  assert.ok(turning.steer > 0.1, `steer ${turning.steer}`);
+  assert.ok(Math.abs(turning.heading - turning.startHeading) > 0.1, 'right arrow should turn the car');
+  assert.deepEqual(turning.held, { left: false, right: false, gas: false, brake: false });
+
+  await page.keyboard.press('KeyR');
+  await page.waitForTimeout(60);
+  await page.keyboard.down('ArrowUp');
+  await page.waitForTimeout(450);
+  const beforeBrake = await page.evaluate(() => Racer.harness.state.cars[0].speed);
+  await page.keyboard.down('ArrowDown');
+  await page.waitForTimeout(300);
+  await page.keyboard.up('ArrowDown');
+  await page.keyboard.up('ArrowUp');
+  const afterBrake = await page.evaluate(() => Racer.harness.state.cars[0].speed);
+  assert.ok(afterBrake < beforeBrake - 20, `brake should slow ${beforeBrake} -> ${afterBrake}`);
+
+  await page.selectOption('#selTrack', 'mountain-pass');
+  await page.waitForTimeout(150);
+  state = await page.evaluate(() => ({
+    trackId: Racer.harness.state.track.id,
+    mode: Racer.harness.state.mode,
+    cars: Racer.harness.state.cars.length,
+    x: Racer.harness.state.cars[0].x,
+    startX: Racer.track.startX
+  }));
+  assert.equal(state.trackId, 'mountain-pass');
+  assert.equal(state.mode, 'manual');
+  assert.equal(state.cars, 1);
+  assert.ok(Math.abs(state.x - state.startX) < 5);
+
+  await page.click('#btnRacePause');
+  await page.waitForTimeout(60);
+  const pausedAt = await page.evaluate(() => Racer.harness.state.simTime);
+  await page.waitForTimeout(250);
+  const pausedStill = await page.evaluate(() => ({
+    time: Racer.harness.state.simTime,
+    paused: Racer.race.paused,
+    label: document.getElementById('btnRacePause').textContent
+  }));
+  assert.equal(pausedStill.paused, true);
+  assert.equal(pausedStill.label, 'Resume');
+  assert.ok(Math.abs(pausedStill.time - pausedAt) < 0.02, 'simulation should not advance while paused');
+  await page.click('#btnRacePause');
+  await page.waitForTimeout(200);
+  const resumed = await page.evaluate(() => Racer.harness.state.simTime);
+  assert.ok(resumed > pausedStill.time + 0.05, 'simulation should resume');
+
+  await page.screenshot({ path: path.join(ARTIFACTS, 'e2e-race-desktop.png') });
+  assert.deepEqual(failures, []);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('free-drive race page supports touch controls on mobile', { timeout: 120000 }, async () => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    screen: { width: 390, height: 844 },
+    deviceScaleFactor: 2,
+    hasTouch: true,
+    isMobile: true
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.stack || error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+
+  await page.goto(`${baseUrl}/dist/race.html?track=circuit`, { waitUntil: 'load' });
+  await page.waitForFunction(() => window.Racer && window.Racer.ready);
+
+  const layout = await page.evaluate(() => {
+    const rect = (id) => {
+      const box = document.getElementById(id).getBoundingClientRect();
+      return { x: box.x, y: box.y, width: box.width, height: box.height, bottom: box.bottom, right: box.right };
+    };
+    const button = (id) => {
+      const box = document.getElementById(id).getBoundingClientRect();
+      return { width: box.width, height: box.height };
+    };
+    return {
+      hud: rect('hud'),
+      stage: rect('stage'),
+      controls: rect('controls'),
+      touchDisplay: getComputedStyle(document.querySelector('.touch-controls')).display,
+      buttons: ['btnLeft', 'btnRight', 'btnBrake', 'btnGas'].map(button),
+      viewport: { width: window.innerWidth, height: window.innerHeight }
+    };
+  });
+  assert.notEqual(layout.touchDisplay, 'none');
+  assert.ok(layout.stage.y >= layout.hud.bottom - 1, 'stage should start below the HUD');
+  assert.ok(layout.stage.bottom <= layout.controls.y + 1, 'stage should end above the controls');
+  assert.ok(layout.stage.height > 300, `stage height ${layout.stage.height}`);
+  assert.ok(layout.controls.bottom <= layout.viewport.height + 1);
+  for (const size of layout.buttons) {
+    assert.ok(size.width >= 44 && size.height >= 44, `touch target ${size.width}x${size.height}`);
+  }
+
+  await page.dispatchEvent('#btnGas', 'pointerdown', {
+    pointerId: 11,
+    pointerType: 'touch',
+    isPrimary: true,
+    buttons: 1
+  });
+  await page.dispatchEvent('#btnRight', 'pointerdown', {
+    pointerId: 12,
+    pointerType: 'touch',
+    isPrimary: true,
+    buttons: 1
+  });
+  await page.waitForTimeout(550);
+  const driving = await page.evaluate(() => {
+    const car = Racer.harness.state.cars[0];
+    return { speed: car.speed, steer: car.steer, alive: car.alive, held: Racer.race.held };
+  });
+  assert.equal(driving.held.gas, true);
+  assert.equal(driving.held.right, true);
+  assert.ok(driving.speed > 20, `speed ${driving.speed}`);
+  assert.ok(driving.steer > 0.1, `steer ${driving.steer}`);
+  assert.equal(driving.alive, true);
+
+  await page.dispatchEvent('#btnGas', 'pointerup', {
+    pointerId: 11,
+    pointerType: 'touch',
+    isPrimary: true,
+    buttons: 0
+  });
+  await page.dispatchEvent('#btnRight', 'pointerup', {
+    pointerId: 12,
+    pointerType: 'touch',
+    isPrimary: true,
+    buttons: 0
+  });
+  await page.waitForTimeout(100);
+  const released = await page.evaluate(() => ({
+    held: Racer.race.held,
+    active: document.querySelectorAll('.touch-btn.active').length
+  }));
+  assert.deepEqual(released.held, { left: false, right: false, gas: false, brake: false });
+  assert.equal(released.active, 0);
+
+  await page.tap('#btnRaceRestart');
+  await page.waitForTimeout(80);
+  const restarted = await page.evaluate(() => {
+    const car = Racer.harness.state.cars[0];
+    return { speed: car.speed, x: car.x, startX: Racer.track.startX };
+  });
+  assert.equal(restarted.speed, 0);
+  assert.ok(Math.abs(restarted.x - restarted.startX) < 5);
+
+  await page.screenshot({ path: path.join(ARTIFACTS, 'e2e-race-mobile.png') });
+  assert.deepEqual(errors, []);
+  await context.close();
+});

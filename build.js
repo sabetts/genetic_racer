@@ -10,7 +10,7 @@ const dev = process.argv.includes('--dev');
 
 const scriptFiles = fs
   .readdirSync(SRC)
-  .filter((name) => name.endsWith('.js'))
+  .filter((name) => /^\d\d-.*\.js$/.test(name))
   .sort();
 
 if (scriptFiles.length === 0) {
@@ -18,9 +18,43 @@ if (scriptFiles.length === 0) {
   process.exit(1);
 }
 
-const template = fs.readFileSync(path.join(SRC, 'index.template.html'), 'utf8');
-const css = fs.readFileSync(path.join(SRC, 'styles.css'), 'utf8');
+const raceScripts = [
+  '00-config.js',
+  '05-tracks.js',
+  '10-math.js',
+  '20-track.js',
+  '30-nn.js',
+  '40-car.js',
+  '50-ga.js',
+  '60-episode.js',
+  '70-harness.js',
+  '80-renderer.js',
+  'race-ui.js'
+];
 
+function inlineScripts(files) {
+  return files
+    .map((name) => {
+      const code = fs.readFileSync(path.join(SRC, name), 'utf8');
+      return `<script>\n/* ---- ${name} ---- */\n${code.trim()}\n</script>`;
+    })
+    .join('\n');
+}
+
+function writeHtml(templateFile, styleTag, scriptTag, outFile, scriptCount) {
+  const template = fs.readFileSync(path.join(SRC, templateFile), 'utf8');
+  const html = template
+    .replace('<!--STYLE-->', styleTag)
+    .replace('<!--SCRIPTS-->', scriptTag);
+  fs.mkdirSync(DIST, { recursive: true });
+  fs.writeFileSync(outFile, html);
+  const bytes = Buffer.byteLength(html);
+  console.log(
+    `Built ${path.relative(ROOT, outFile)} (${scriptCount} scripts, ${(bytes / 1024).toFixed(1)} KiB)`
+  );
+}
+
+const css = fs.readFileSync(path.join(SRC, 'styles.css'), 'utf8');
 let styleTag;
 let scriptTags;
 
@@ -31,23 +65,22 @@ if (dev) {
     .join('\n');
 } else {
   styleTag = `<style>\n${css.trim()}\n</style>`;
-  scriptTags = scriptFiles
-    .map((name) => {
-      const code = fs.readFileSync(path.join(SRC, name), 'utf8');
-      return `<script>\n/* ---- ${name} ---- */\n${code.trim()}\n</script>`;
-    })
-    .join('\n');
+  scriptTags = inlineScripts(scriptFiles);
 }
 
-const html = template
-  .replace('<!--STYLE-->', styleTag)
-  .replace('<!--SCRIPTS-->', scriptTags);
+writeHtml(
+  'index.template.html',
+  styleTag,
+  scriptTags,
+  path.join(DIST, dev ? 'dev.html' : 'racer.html'),
+  scriptFiles.length
+);
 
-fs.mkdirSync(DIST, { recursive: true });
-const outFile = path.join(DIST, dev ? 'dev.html' : 'racer.html');
-fs.writeFileSync(outFile, html);
-
-const bytes = Buffer.byteLength(html);
-console.log(
-  `Built ${path.relative(ROOT, outFile)} (${scriptFiles.length} scripts, ${(bytes / 1024).toFixed(1)} KiB)`
+const raceCss = fs.readFileSync(path.join(SRC, 'race.css'), 'utf8');
+writeHtml(
+  'race.template.html',
+  `<style>\n${raceCss.trim()}\n</style>`,
+  inlineScripts(raceScripts),
+  path.join(DIST, 'race.html'),
+  raceScripts.length
 );

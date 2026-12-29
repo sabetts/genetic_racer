@@ -220,6 +220,7 @@
       state.mode = 'manual';
       state.simTime = 0;
       state.stepCount = 0;
+      state.runToken += 1;
       state.everBest = 0;
       refreshDemo();
       render();

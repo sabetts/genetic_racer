@@ -1,0 +1,338 @@
+:root {
+  --bg: #0c1116;
+  --panel: rgba(14, 20, 27, 0.86);
+  --line: rgba(255, 255, 255, 0.12);
+  --ink: #e8eef5;
+  --muted: #8fa1b3;
+  --accent: #ffd34d;
+  --accent-2: #56d6a8;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+  font: 13px/1.35 "Segoe UI", system-ui, -apple-system, sans-serif;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
+}
+
+button,
+select,
+input {
+  touch-action: manipulation;
+}
+
+button {
+  appearance: none;
+  border: 1px solid var(--line);
+  background: #1a2530;
+  color: var(--ink);
+  border-radius: 8px;
+  padding: 7px 12px;
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (hover: hover) {
+  button:hover {
+    background: #24323f;
+  }
+}
+
+button:focus-visible,
+select:focus-visible {
+  outline: 2px solid rgba(255, 211, 77, 0.8);
+  outline-offset: 2px;
+}
+
+#app {
+  position: fixed;
+  top: var(--app-top, 0px);
+  right: 0;
+  bottom: auto;
+  left: 0;
+  height: 100vh;
+  height: 100dvh;
+  height: var(--app-height, 100dvh);
+}
+
+#stage {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.panel {
+  position: absolute;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  backdrop-filter: blur(6px);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+  padding: 9px 12px;
+  user-select: none;
+}
+
+#hud {
+  top: 14px;
+  left: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: calc(100% - 28px);
+}
+
+.race-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.hud-title {
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  white-space: nowrap;
+}
+
+select.select {
+  appearance: none;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background-color: #1a2530;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 15px) 13px, calc(100% - 10px) 13px;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  color: var(--ink);
+  padding: 5px 28px 5px 9px;
+  font: inherit;
+  min-width: 0;
+  max-width: 190px;
+  cursor: pointer;
+}
+
+.race-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 14px;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.race-stat b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.race-status {
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.race-status.crashed {
+  color: var(--accent);
+}
+
+#controls {
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 28px);
+}
+
+.race-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.race-hint {
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.touch-controls {
+  display: none;
+}
+
+.touch-btn {
+  padding: 0;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.touch-btn.active {
+  background: #30414f;
+  border-color: rgba(255, 211, 77, 0.7);
+  transform: translateY(1px);
+}
+
+.touch-btn.gas {
+  border-color: rgba(86, 214, 168, 0.5);
+  color: var(--accent-2);
+}
+
+.touch-btn.brake {
+  border-color: rgba(255, 138, 138, 0.5);
+  color: #ffb3b3;
+}
+
+/* Compact, touch-first layout for phones and tablets. */
+@media (max-width: 860px), (pointer: coarse) and (max-width: 1366px) {
+  #app {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    background: var(--bg);
+  }
+
+  #stage {
+    grid-column: 1;
+    grid-row: 2;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  #hud {
+    position: relative;
+    inset: auto;
+    grid-column: 1;
+    grid-row: 1;
+    z-index: 5;
+    max-width: none;
+    padding: calc(6px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) 6px
+      calc(10px + env(safe-area-inset-left));
+    border-width: 0 0 1px;
+    border-radius: 0;
+    background: rgba(14, 20, 27, 0.96);
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+
+  .race-head {
+    justify-content: space-between;
+  }
+
+  select.select {
+    max-width: 210px;
+    font-size: 16px;
+  }
+
+  #controls {
+    position: relative;
+    inset: auto;
+    left: auto;
+    right: auto;
+    bottom: auto;
+    transform: none;
+    grid-column: 1;
+    grid-row: 3;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    max-width: none;
+    margin: 0;
+    padding: 8px max(10px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom))
+      max(10px, env(safe-area-inset-left));
+    border-width: 1px 0 0;
+    border-radius: 0;
+    background: rgba(14, 20, 27, 0.96);
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.25);
+    backdrop-filter: none;
+  }
+
+  .race-actions {
+    justify-content: space-between;
+  }
+
+  .race-actions button {
+    min-height: 44px;
+    flex: 0 0 auto;
+  }
+
+  #btnRacePause {
+    margin-left: auto;
+  }
+
+  .race-hint {
+    display: none;
+  }
+
+  .touch-controls {
+    display: flex;
+    align-items: stretch;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+  }
+
+  .touch-cluster {
+    display: grid;
+    grid-auto-flow: column;
+    gap: 8px;
+  }
+
+  .touch-btn {
+    width: clamp(68px, 19vw, 92px);
+    height: 64px;
+  }
+
+  .touch-btn.gas,
+  .touch-btn.brake {
+    width: clamp(78px, 22vw, 104px);
+  }
+}
+
+@media (max-height: 500px) and (pointer: coarse) {
+  #hud {
+    padding-top: calc(4px + env(safe-area-inset-top));
+    padding-bottom: 4px;
+  }
+
+  .race-stats {
+    font-size: 10.5px;
+  }
+
+  .race-status {
+    display: none;
+  }
+
+  .touch-btn {
+    height: 52px;
+  }
+
+  .race-actions button {
+    min-height: 38px;
+    padding: 4px 10px;
+  }
+}

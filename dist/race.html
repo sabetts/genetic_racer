@@ -1,0 +1,4751 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0c1116">
+<title>Racer — Free Drive</title>
+<style>
+:root {
+  --bg: #0c1116;
+  --panel: rgba(14, 20, 27, 0.86);
+  --line: rgba(255, 255, 255, 0.12);
+  --ink: #e8eef5;
+  --muted: #8fa1b3;
+  --accent: #ffd34d;
+  --accent-2: #56d6a8;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+  font: 13px/1.35 "Segoe UI", system-ui, -apple-system, sans-serif;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
+}
+
+button,
+select,
+input {
+  touch-action: manipulation;
+}
+
+button {
+  appearance: none;
+  border: 1px solid var(--line);
+  background: #1a2530;
+  color: var(--ink);
+  border-radius: 8px;
+  padding: 7px 12px;
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (hover: hover) {
+  button:hover {
+    background: #24323f;
+  }
+}
+
+button:focus-visible,
+select:focus-visible {
+  outline: 2px solid rgba(255, 211, 77, 0.8);
+  outline-offset: 2px;
+}
+
+#app {
+  position: fixed;
+  top: var(--app-top, 0px);
+  right: 0;
+  bottom: auto;
+  left: 0;
+  height: 100vh;
+  height: 100dvh;
+  height: var(--app-height, 100dvh);
+}
+
+#stage {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.panel {
+  position: absolute;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  backdrop-filter: blur(6px);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+  padding: 9px 12px;
+  user-select: none;
+}
+
+#hud {
+  top: 14px;
+  left: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: calc(100% - 28px);
+}
+
+.race-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.hud-title {
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  white-space: nowrap;
+}
+
+select.select {
+  appearance: none;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background-color: #1a2530;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 15px) 13px, calc(100% - 10px) 13px;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  color: var(--ink);
+  padding: 5px 28px 5px 9px;
+  font: inherit;
+  min-width: 0;
+  max-width: 190px;
+  cursor: pointer;
+}
+
+.race-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 14px;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.race-stat b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.race-status {
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.race-status.crashed {
+  color: var(--accent);
+}
+
+#controls {
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 28px);
+}
+
+.race-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.race-hint {
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.touch-controls {
+  display: none;
+}
+
+.touch-btn {
+  padding: 0;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.touch-btn.active {
+  background: #30414f;
+  border-color: rgba(255, 211, 77, 0.7);
+  transform: translateY(1px);
+}
+
+.touch-btn.gas {
+  border-color: rgba(86, 214, 168, 0.5);
+  color: var(--accent-2);
+}
+
+.touch-btn.brake {
+  border-color: rgba(255, 138, 138, 0.5);
+  color: #ffb3b3;
+}
+
+/* Compact, touch-first layout for phones and tablets. */
+@media (max-width: 860px), (pointer: coarse) and (max-width: 1366px) {
+  #app {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    background: var(--bg);
+  }
+
+  #stage {
+    grid-column: 1;
+    grid-row: 2;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  #hud {
+    position: relative;
+    inset: auto;
+    grid-column: 1;
+    grid-row: 1;
+    z-index: 5;
+    max-width: none;
+    padding: calc(6px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) 6px
+      calc(10px + env(safe-area-inset-left));
+    border-width: 0 0 1px;
+    border-radius: 0;
+    background: rgba(14, 20, 27, 0.96);
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+
+  .race-head {
+    justify-content: space-between;
+  }
+
+  select.select {
+    max-width: 210px;
+    font-size: 16px;
+  }
+
+  #controls {
+    position: relative;
+    inset: auto;
+    left: auto;
+    right: auto;
+    bottom: auto;
+    transform: none;
+    grid-column: 1;
+    grid-row: 3;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    max-width: none;
+    margin: 0;
+    padding: 8px max(10px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom))
+      max(10px, env(safe-area-inset-left));
+    border-width: 1px 0 0;
+    border-radius: 0;
+    background: rgba(14, 20, 27, 0.96);
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.25);
+    backdrop-filter: none;
+  }
+
+  .race-actions {
+    justify-content: space-between;
+  }
+
+  .race-actions button {
+    min-height: 44px;
+    flex: 0 0 auto;
+  }
+
+  #btnRacePause {
+    margin-left: auto;
+  }
+
+  .race-hint {
+    display: none;
+  }
+
+  .touch-controls {
+    display: flex;
+    align-items: stretch;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+  }
+
+  .touch-cluster {
+    display: grid;
+    grid-auto-flow: column;
+    gap: 8px;
+  }
+
+  .touch-btn {
+    width: clamp(68px, 19vw, 92px);
+    height: 64px;
+  }
+
+  .touch-btn.gas,
+  .touch-btn.brake {
+    width: clamp(78px, 22vw, 104px);
+  }
+}
+
+@media (max-height: 500px) and (pointer: coarse) {
+  #hud {
+    padding-top: calc(4px + env(safe-area-inset-top));
+    padding-bottom: 4px;
+  }
+
+  .race-stats {
+    font-size: 10.5px;
+  }
+
+  .race-status {
+    display: none;
+  }
+
+  .touch-btn {
+    height: 52px;
+  }
+
+  .race-actions button {
+    min-height: 38px;
+    padding: 4px 10px;
+  }
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <canvas id="stage"></canvas>
+
+  <div id="hud" class="panel">
+    <div class="race-head">
+      <span class="hud-title">FREE DRIVE</span>
+      <select id="selTrack" class="select" title="Select track" aria-label="Select track"></select>
+    </div>
+    <div class="race-stats">
+      <span class="race-stat">SPD <b id="hudSpeed">0</b></span>
+      <span class="race-stat">LAP <b id="hudLap">1</b> · <b id="hudLapPct">0%</b></span>
+      <span class="race-stat">TIME <b id="hudTime">0.0</b></span>
+    </div>
+    <div id="raceStatus" class="race-status">Use arrow keys to drive</div>
+  </div>
+
+  <div id="controls" class="panel">
+    <div class="race-actions">
+      <button id="btnRaceRestart" type="button" title="Restart on this track">Restart</button>
+      <button id="btnRacePause" type="button" title="Pause or resume">Pause</button>
+      <span class="race-hint">← → steer · ↑ gas · ↓ brake · R restart</span>
+    </div>
+    <div class="touch-controls" aria-label="Touch driving controls">
+      <div class="touch-cluster">
+        <button id="btnLeft" class="touch-btn" type="button" aria-label="Steer left">◀</button>
+        <button id="btnRight" class="touch-btn" type="button" aria-label="Steer right">▶</button>
+      </div>
+      <div class="touch-cluster">
+        <button id="btnBrake" class="touch-btn brake" type="button" aria-label="Brake">BRAKE</button>
+        <button id="btnGas" class="touch-btn gas" type="button" aria-label="Gas">GAS</button>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+/* ---- 00-config.js ---- */
+(function (Racer) {
+  'use strict';
+
+  Racer.config = {
+    seed: 20261207,
+
+    sim: {
+      dt: 1 / 60,
+      maxSeconds: 30,
+      decisionEvery: 2,
+      unlimitedStallSeconds: 10,
+      runDurations: [10, 20, 30, 45, 60, 90, 120]
+    },
+
+    track: {
+      defaultId: 'circuit',
+      samplesPerSegment: 14,
+      startControlIndex: 0
+    },
+    sensors: {
+      anglesDeg: [-70, -40, -15, 0, 15, 40, 70],
+      range: 180
+    },
+
+    car: {
+      length: 28,
+      width: 15,
+      wheelBase: 19,
+      radius: 6,
+      maxSteer: 0.55,
+      steerRate: 7,
+      maxSpeed: 340,
+      accel: 200,
+      brakeDecel: 520,
+      drag: 0.5,
+      rolling: 18,
+      surfaceGrip: 0.5,
+      stuckSeconds: 2.5
+    },
+
+    nn: {
+      hidden: [16, 12],
+      hiddenActivation: 'tanh',
+      inputActivation: 'tanh',
+      outputActivation: 'tanh',
+      inputs: {
+        rays: [true, true, true, true, true, true, true],
+        speed: true,
+        heading: true,
+        lateral: true,
+        steer: true
+      }
+    },
+
+    ga: {
+      population: 100,
+      elite: 2,
+      tournament: 4,
+      crossover: true,
+      crossoverRate: 0.9,
+      mutationRate: 0.08,
+      mutationSigma: 0.06,
+      resetRate: 0.004
+    },
+
+    render: {
+      logicalWidth: 1280,
+      logicalHeight: 800,
+      padding: 52,
+      compactPadding: 12,
+      fitDockGap: 8,
+      trackEdgeWidth: 8,
+      cameraLookAhead: 90,
+      cameraFollowLookAheadFraction: 0.16,
+      cameraFollowDefault: 0.2,
+      cameraFollowSmoothSlow: 0.75,
+      cameraFollowSmoothFast: 0.18,
+      cameraMaxSpeed: 3200,
+      cameraZoomRate: 4.5,
+      cameraResetSmoothTime: 0.22,
+      cameraResetMaxSpeed: 5200,
+      cameraResetSeconds: 0.8,
+      skidThreshold: 0.1,
+      skidMinSpeed: 65,
+      skidMinLateral: 12,
+      skidFadeSeconds: 8,
+      skidMaxSegments: 2000,
+      minimapWidth: 248,
+      minimapHeight: 156
+    }
+  };
+
+  Racer.tuning = {
+    hiddenActivations: ['tanh', 'relu', 'sigmoid', 'sin'],
+    ranges: {
+      population: [10, 400],
+      elite: [0, 20],
+      tournament: [1, 12],
+      crossoverRate: [0, 1],
+      mutationRate: [0, 0.5],
+      mutationSigma: [0.005, 0.5],
+      resetRate: [0, 0.05],
+      hiddenDepth: [1, 4],
+      hiddenWidth: [2, 32],
+      sensorsRange: [60, 400],
+      decisionEvery: [1, 6],
+      maxSpeed: [100, 600],
+      accel: [50, 500],
+      brakeDecel: [100, 1000],
+      maxSteerDeg: [15, 70],
+      surfaceGrip: [0.15, 1.5]
+    }
+  };
+})(typeof globalThis !== 'undefined' ? (globalThis.Racer = globalThis.Racer || {}) : this);
+</script>
+<script>
+/* ---- 05-tracks.js ---- */
+(function (Racer) {
+  'use strict';
+
+  const TAU = Math.PI * 2;
+
+  function loopPoints(cx, cy, rx, ry, count, harmonics) {
+    const points = [];
+    for (let i = 0; i < count; i++) {
+      const angle = (i / count) * TAU;
+      let radius = 1;
+      for (const term of harmonics) {
+        radius += term.amp * Math.sin(term.freq * angle + (term.phase || 0));
+      }
+      points.push([
+        Math.round(cx + rx * radius * Math.cos(angle)),
+        Math.round(cy + ry * radius * Math.sin(angle))
+      ]);
+    }
+    return points;
+  }
+
+  function wobblePoints(cx, cy, baseRadius, count, harmonics) {
+    const points = [];
+    for (let i = 0; i < count; i++) {
+      const angle = (i / count) * TAU;
+      let radius = baseRadius;
+      for (const term of harmonics) {
+        radius += term.amp * Math.cos(term.freq * angle + (term.phase || 0));
+      }
+      points.push([cx + radius * Math.cos(angle), cy + radius * Math.sin(angle)]);
+    }
+    return points;
+  }
+
+  function widthWave(count, mid, amp, freq, phase) {
+    const widths = [];
+    for (let i = 0; i < count; i++) {
+      const angle = (i / count) * TAU;
+      widths.push(mid + amp * Math.cos(freq * angle + (phase || 0)));
+    }
+    return widths;
+  }
+
+  function resampleLoop(points, count, widths) {
+    const total = points.length;
+    const cumulative = [0];
+    for (let i = 1; i <= total; i++) {
+      const a = points[i - 1];
+      const b = points[i % total];
+      cumulative.push(cumulative[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1]));
+    }
+    const length = cumulative[total];
+    const out = [];
+    const outWidths = widths ? [] : null;
+    for (let k = 0; k < count; k++) {
+      const target = length * (k / count);
+      let i = 0;
+      while (i < total - 1 && cumulative[i + 1] < target) i++;
+      const span = cumulative[i + 1] - cumulative[i] || 1;
+      const u = (target - cumulative[i]) / span;
+      const a = points[i];
+      const b = points[(i + 1) % total];
+      out.push([a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u]);
+      if (outWidths) {
+        const wa = widths[i];
+        const wb = widths[(i + 1) % total];
+        outWidths.push(wa + (wb - wa) * u);
+      }
+    }
+    return outWidths ? { controlPoints: out, widths: outWidths } : out;
+  }
+
+  function switchbackPoints(options) {
+    const { xLeft, xRight, passes, bows, returnRadius, count } = options;
+    const passWidth = options.passWidth;
+    const returnWidth = options.returnWidth;
+    const fine = [];
+    const fineWidths = [];
+    const steps = 90;
+    for (let i = 0; i < passes.length; i++) {
+      const y = passes[i];
+      const bow = bows[i] || 0;
+      const rightward = i % 2 === 0;
+      const startX = rightward ? xLeft : xRight;
+      const endX = rightward ? xRight : xLeft;
+      for (let s = 0; s < steps; s++) {
+        const u = s / steps;
+        fine.push([
+          startX + (endX - startX) * u,
+          y + bow * Math.sin(Math.PI * u) ** 2
+        ]);
+        fineWidths.push(passWidth);
+      }
+      if (i < passes.length - 1) {
+        const turnRadius = (passes[i + 1] - y) / 2;
+        const side = rightward ? 1 : -1;
+        const centerY = y + turnRadius;
+        for (let k = 0; k < steps; k++) {
+          const angle = -Math.PI / 2 + Math.PI * (k / steps);
+          fine.push([
+            endX + side * turnRadius * Math.cos(angle),
+            centerY + turnRadius * Math.sin(angle)
+          ]);
+          fineWidths.push(passWidth);
+        }
+      }
+    }
+    const yTop = passes[0];
+    const yBottom = passes[passes.length - 1];
+    const centerY = (yTop + yBottom) / 2;
+    const radiusY = (yBottom - yTop) / 2;
+    for (let k = 0; k < steps * 2; k++) {
+      const angle = Math.PI / 2 + Math.PI * (k / (steps * 2));
+      fine.push([
+        xLeft + returnRadius * Math.cos(angle),
+        centerY + radiusY * Math.sin(angle)
+      ]);
+      fineWidths.push(returnWidth);
+    }
+    return resampleLoop(fine, count, fineWidths);
+  }
+
+  const circuit = {
+    id: 'circuit',
+    name: 'Circuit',
+    camera: 'fit',
+    cameraSpan: 700,
+    maxSeconds: 20,
+    width: 100,
+    samplesPerSegment: 14,
+    controlPoints: [
+      [640, 80],
+      [810, 100],
+      [960, 180],
+      [1050, 310],
+      [1050, 460],
+      [950, 570],
+      [810, 630],
+      [680, 625],
+      [560, 595],
+      [440, 615],
+      [310, 625],
+      [190, 520],
+      [170, 380],
+      [250, 250],
+      [390, 170],
+      [530, 120]
+    ],
+    bales: []
+  };
+
+  const grandLoop = {
+    id: 'grand-loop',
+    name: 'Grand Loop',
+    camera: 'follow',
+    cameraSpan: 700,
+    maxSeconds: 30,
+    width: 124,
+    widths: [
+      128, 128, 120, 112, 104, 100, 104, 112,
+      120, 128, 132, 128, 120, 112, 104, 96,
+      92, 96, 104, 112, 120, 128, 132, 128
+    ],
+    samplesPerSegment: 16,
+    controlPoints: loopPoints(1600, 1050, 1450, 950, 24, [
+      { amp: 0.12, freq: 2, phase: 0.6 },
+      { amp: 0.07, freq: 3, phase: 2.1 },
+      { amp: 0.04, freq: 5, phase: 0.2 }
+    ]),
+    bales: []
+  };
+
+  const narrows = {
+    id: 'narrows',
+    name: 'Narrows',
+    camera: 'follow',
+    cameraSpan: 620,
+    maxSeconds: 30,
+    width: 112,
+    widths: [
+      112, 96, 72, 52, 46, 48, 64, 92,
+      112, 120, 104, 84, 60, 46, 44, 50,
+      70, 96, 114, 120, 104, 82, 60, 50
+    ],
+    samplesPerSegment: 16,
+    controlPoints: loopPoints(1450, 900, 1300, 850, 24, [
+      { amp: 0.15, freq: 2, phase: 1.1 },
+      { amp: 0.08, freq: 3, phase: 0.1 },
+      { amp: 0.04, freq: 5, phase: 2.2 }
+    ]),
+    bales: [
+      { t: 0.33, lateral: 0.42, length: 32, width: 19, angle: 0.12 },
+      { t: 0.71, lateral: -0.38, length: 30, width: 18, angle: -0.16 }
+    ]
+  };
+
+  const baleRun = {
+    id: 'bale-run',
+    name: 'Bale Run',
+    camera: 'follow',
+    cameraSpan: 680,
+    maxSeconds: 30,
+    width: 120,
+    widths: [
+      120, 116, 108, 100, 96, 102, 112, 122,
+      128, 124, 116, 108, 100, 94, 98, 108,
+      118, 126, 130, 126, 118, 110, 104, 100
+    ],
+    samplesPerSegment: 16,
+    controlPoints: loopPoints(1600, 1000, 1400, 900, 24, [
+      { amp: 0.13, freq: 2, phase: 2.4 },
+      { amp: 0.07, freq: 3, phase: 0.8 },
+      { amp: 0.05, freq: 4, phase: 1.7 }
+    ]),
+    bales: [
+      { t: 0.1, lateral: 0.32, length: 34, width: 20, angle: 0.08 },
+      { t: 0.144, lateral: -0.38, length: 32, width: 19, angle: -0.2 },
+      { t: 0.188, lateral: 0.44, length: 34, width: 20, angle: 0.16 },
+      { t: 0.233, lateral: -0.35, length: 32, width: 19, angle: -0.12 },
+      { t: 0.277, lateral: 0.41, length: 34, width: 20, angle: 0.08 },
+      { t: 0.321, lateral: -0.32, length: 32, width: 19, angle: -0.2 },
+      { t: 0.365, lateral: 0.38, length: 34, width: 20, angle: 0.16 },
+      { t: 0.409, lateral: -0.44, length: 32, width: 19, angle: -0.12 },
+      { t: 0.454, lateral: 0.35, length: 34, width: 20, angle: 0.08 },
+      { t: 0.498, lateral: -0.41, length: 32, width: 19, angle: -0.2 },
+      { t: 0.542, lateral: 0.32, length: 34, width: 20, angle: 0.16 },
+      { t: 0.586, lateral: -0.38, length: 32, width: 19, angle: -0.12 },
+      { t: 0.631, lateral: 0.44, length: 34, width: 20, angle: 0.08 },
+      { t: 0.675, lateral: -0.35, length: 32, width: 19, angle: -0.2 },
+      { t: 0.719, lateral: 0.41, length: 34, width: 20, angle: 0.16 },
+      { t: 0.763, lateral: -0.32, length: 32, width: 19, angle: -0.12 },
+      { t: 0.807, lateral: 0.38, length: 34, width: 20, angle: 0.08 },
+      { t: 0.852, lateral: -0.44, length: 32, width: 19, angle: -0.2 },
+      { t: 0.896, lateral: 0.35, length: 34, width: 20, angle: 0.16 },
+      { t: 0.94, lateral: -0.41, length: 32, width: 19, angle: -0.12 }
+    ]
+  };
+
+  const twistedSnake = {
+    id: 'twisted-snake',
+    name: 'Twisted Snake',
+    camera: 'follow',
+    cameraSpan: 800,
+    maxSeconds: 30,
+    width: 80,
+    samplesPerSegment: 16,
+    controlPoints: [
+      [560, 170],
+      [760, 168],
+      [960, 170],
+      [1160, 172],
+      [1360, 170],
+      [1435, 210],
+      [1455, 245],
+      [1435, 280],
+      [1360, 320],
+      [1160, 322],
+      [960, 320],
+      [760, 318],
+      [560, 320],
+      [485, 360],
+      [465, 395],
+      [485, 430],
+      [560, 470],
+      [760, 472],
+      [960, 470],
+      [1160, 468],
+      [1360, 470],
+      [1435, 510],
+      [1455, 545],
+      [1435, 580],
+      [1360, 620],
+      [1160, 622],
+      [960, 620],
+      [760, 618],
+      [560, 620],
+      [485, 660],
+      [465, 695],
+      [485, 730],
+      [560, 770],
+      [760, 772],
+      [960, 770],
+      [1160, 768],
+      [1360, 770],
+      [1435, 810],
+      [1455, 845],
+      [1435, 880],
+      [1360, 920],
+      [1160, 922],
+      [960, 920],
+      [760, 918],
+      [560, 920],
+      [430, 930],
+      [300, 900],
+      [220, 820],
+      [180, 700],
+      [165, 560],
+      [165, 420],
+      [185, 290],
+      [250, 205],
+      [400, 172]
+    ],
+    bales: []
+  };
+
+  function kaleidoscopeLayout(options) {
+    const {
+      arms = 6,
+      ringRadius = 390,
+      outerRadius = 160,
+      eyeRadius = 42,
+      coilSpanDegrees = 330,
+      coilPower = 2,
+      handle = 160,
+      width = 56,
+      hairpinWidth = 52,
+      sweepWidth = 64,
+      coilSteps = 64,
+      sweepSteps = 28
+    } = options;
+    const centerX = 850;
+    const centerY = 600;
+    const span = (coilSpanDegrees * Math.PI) / 180;
+    const sector = TAU / arms;
+    const points = [];
+    const widths = [];
+
+    function push(x, y, w) {
+      points.push([x, y]);
+      widths.push(w);
+    }
+
+    // One spiral coil. It enters at the inner tip of the opening, tightens
+    // around the eye, then opens out onto the radial exit, always turning the
+    // same way so the coil has continuous curvature.
+    for (let i = 0; i < coilSteps; i++) {
+      const t = i / coilSteps;
+      const eased = t * t * (3 - 2 * t);
+      const radius = eyeRadius + (outerRadius - eyeRadius) * Math.abs(2 * t - 1) ** coilPower;
+      const angle = span * (1 - eased);
+      push(
+        centerX + ringRadius + radius * Math.cos(angle),
+        centerY + radius * Math.sin(angle),
+        t < 0.24 || t > 0.76 ? hairpinWidth : width
+      );
+    }
+
+    // A cubic Hermite sweep links the exit to the next coil's entry. Matching
+    // both endpoint tangents keeps the join smooth, and the long handles bow
+    // the sweep outside the ring like a petal.
+    const exitX = centerX + ringRadius + outerRadius;
+    const exitY = centerY;
+    const entryX = ringRadius + outerRadius * Math.cos(span);
+    const entryY = outerRadius * Math.sin(span);
+    const cosSector = Math.cos(sector);
+    const sinSector = Math.sin(sector);
+    const nextX =
+      centerX + entryX * cosSector - entryY * sinSector;
+    const nextY =
+      centerY + entryX * sinSector + entryY * cosSector;
+    const inX = -Math.cos(span);
+    const inY = -Math.sin(span);
+    const endDirX = inX * cosSector - inY * sinSector;
+    const endDirY = inX * sinSector + inY * cosSector;
+    const c1x = exitX + handle;
+    const c1y = exitY;
+    const c2x = nextX - endDirX * handle;
+    const c2y = nextY - endDirY * handle;
+    for (let i = 0; i < sweepSteps; i++) {
+      const u = i / sweepSteps;
+      const inv = 1 - u;
+      const a = inv * inv * inv;
+      const b = 3 * inv * inv * u;
+      const c = 3 * inv * u * u;
+      const d = u * u * u;
+      push(
+        a * exitX + b * c1x + c * c2x + d * nextX,
+        a * exitY + b * c1y + c * c2y + d * nextY,
+        sweepWidth
+      );
+    }
+
+    const perArm = points.length;
+    const allPoints = [];
+    const allWidths = [];
+    for (let arm = 0; arm < arms; arm++) {
+      const spinAngle = (arm / arms) * TAU;
+      const cos = Math.cos(spinAngle);
+      const sin = Math.sin(spinAngle);
+      for (let k = 0; k < perArm; k++) {
+        const px = points[k][0] - centerX;
+        const py = points[k][1] - centerY;
+        allPoints.push([
+          centerX + px * cos - py * sin,
+          centerY + px * sin + py * cos
+        ]);
+        allWidths.push(widths[k]);
+      }
+    }
+    // Start on the crest of an outer sweep so the grid sits on a clean arc.
+    let start = coilSteps;
+    let crest = -1;
+    for (let k = coilSteps; k < perArm; k++) {
+      const radius = Math.hypot(points[k][0] - centerX, points[k][1] - centerY);
+      if (radius > crest) {
+        crest = radius;
+        start = k;
+      }
+    }
+    return {
+      controlPoints: allPoints.slice(start).concat(allPoints.slice(0, start)),
+      widths: allWidths.slice(start).concat(allWidths.slice(0, start))
+    };
+  }
+
+  const kaleidoscope = (() => {
+    const layout = kaleidoscopeLayout({});
+    return {
+      id: 'kaleidoscope',
+      name: 'Kaleidoscope',
+      camera: 'follow',
+      cameraSpan: 640,
+      maxSeconds: 30,
+      width: 56,
+      widths: layout.widths,
+      samplesPerSegment: 8,
+      controlPoints: layout.controlPoints,
+      bales: []
+    };
+  })();
+
+  const hairball = {
+    id: 'hairball',
+    name: 'Hairball',
+    camera: 'follow',
+    cameraSpan: 680,
+    maxSeconds: 30,
+    width: 100,
+    samplesPerSegment: 8,
+    controlPoints: wobblePoints(850, 585, 450, 204, [
+      { amp: 20, freq: 4, phase: 1.1 },
+      { amp: 10, freq: 7, phase: 2.7 },
+      { amp: 8, freq: 12, phase: 4.2 }
+    ]),
+    bales: []
+  };
+
+  const maelstrom = {
+    id: 'maelstrom',
+    name: 'Maelstrom',
+    camera: 'follow',
+    cameraSpan: 680,
+    maxSeconds: 30,
+    width: 70,
+    widths: widthWave(208, 70, 24, 3, 4.5),
+    samplesPerSegment: 8,
+    controlPoints: wobblePoints(850, 585, 471, 208, [
+      { amp: 26, freq: 5, phase: 5.64 },
+      { amp: 15, freq: 7, phase: 5.98 },
+      { amp: 14, freq: 13, phase: 4.73 }
+    ]),
+    bales: []
+  };
+
+  const mountainPassLayout = switchbackPoints({
+    xLeft: 700,
+    xRight: 1020,
+    passes: [130, 280, 480, 640, 845, 995],
+    bows: [18, 40, 16, 44, 22, 36],
+    returnRadius: 240,
+    count: 340,
+    passWidth: 86,
+    returnWidth: 54
+  });
+
+  const mountainPass = {
+    id: 'mountain-pass',
+    name: 'Mountain Pass',
+    camera: 'follow',
+    cameraSpan: 760,
+    maxSeconds: 30,
+    width: 86,
+    widths: mountainPassLayout.widths,
+    samplesPerSegment: 8,
+    controlPoints: mountainPassLayout.controlPoints,
+    bales: []
+  };
+
+  Racer.trackDefs = [
+    circuit,
+    grandLoop,
+    narrows,
+    baleRun,
+    twistedSnake,
+    kaleidoscope,
+    hairball,
+    maelstrom,
+    mountainPass
+  ];
+  Racer.defaultTrackId = 'circuit';
+
+  Racer.getTrackDef = function getTrackDef(id) {
+    return Racer.trackDefs.find((def) => def.id === id) || null;
+  };
+})(typeof globalThis !== 'undefined' ? (globalThis.Racer = globalThis.Racer || {}) : this);
+</script>
+<script>
+/* ---- 10-math.js ---- */
+(function (Racer) {
+  'use strict';
+
+  const TAU = Math.PI * 2;
+
+  function clamp(value, lo, hi) {
+    return value < lo ? lo : value > hi ? hi : value;
+  }
+
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  function sigmoid(x) {
+    return 1 / (1 + Math.exp(-x));
+  }
+
+  function normalizeAngle(a) {
+    a = (a + Math.PI) % TAU;
+    if (a < 0) a += TAU;
+    return a - Math.PI;
+  }
+
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function rng() {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function hashSeed(base, salt) {
+    let h = (base >>> 0) ^ Math.imul(salt >>> 0, 0x9e3779b1);
+    h = Math.imul(h ^ (h >>> 16), 0x21f0aaad);
+    h = Math.imul(h ^ (h >>> 15), 0x735a2d97);
+    return (h ^ (h >>> 15)) >>> 0;
+  }
+
+  function gaussian(rng) {
+    let u = 0;
+    let v = 0;
+    while (u === 0) u = rng();
+    while (v === 0) v = rng();
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(TAU * v);
+  }
+
+  function sampleCatmullRom(controlPoints, samplesPerSegment) {
+    const n = controlPoints.length;
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const p0 = controlPoints[(i - 1 + n) % n];
+      const p1 = controlPoints[i];
+      const p2 = controlPoints[(i + 1) % n];
+      const p3 = controlPoints[(i + 2) % n];
+      for (let s = 0; s < samplesPerSegment; s++) {
+        const t = s / samplesPerSegment;
+        const t2 = t * t;
+        const t3 = t2 * t;
+        const x =
+          0.5 *
+          (2 * p1[0] +
+            (-p0[0] + p2[0]) * t +
+            (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2 +
+            (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3);
+        const y =
+          0.5 *
+          (2 * p1[1] +
+            (-p0[1] + p2[1]) * t +
+            (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 +
+            (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3);
+        out.push(x, y);
+      }
+    }
+    return out;
+  }
+
+  function sampleCatmullRomScalar(values, samplesPerSegment) {
+    const n = values.length;
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const p0 = values[(i - 1 + n) % n];
+      const p1 = values[i];
+      const p2 = values[(i + 1) % n];
+      const p3 = values[(i + 2) % n];
+      for (let s = 0; s < samplesPerSegment; s++) {
+        const t = s / samplesPerSegment;
+        const t2 = t * t;
+        const t3 = t2 * t;
+        out.push(
+          0.5 *
+            (2 * p1 +
+              (-p0 + p2) * t +
+              (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
+              (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
+        );
+      }
+    }
+    return out;
+  }
+
+  function pointSegmentDistanceSq(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const lenSq = dx * dx + dy * dy;
+    let t = 0;
+    if (lenSq > 1e-12) {
+      t = ((px - x1) * dx + (py - y1) * dy) / lenSq;
+      t = clamp(t, 0, 1);
+    }
+    const cx = x1 + dx * t;
+    const cy = y1 + dy * t;
+    const ox = px - cx;
+    const oy = py - cy;
+    return ox * ox + oy * oy;
+  }
+
+  function raySegment(ox, oy, dx, dy, x1, y1, x2, y2) {
+    const ex = x2 - x1;
+    const ey = y2 - y1;
+    const denom = dx * ey - dy * ex;
+    if (Math.abs(denom) < 1e-9) return Infinity;
+    const qx = x1 - ox;
+    const qy = y1 - oy;
+    const t = (qx * ey - qy * ex) / denom;
+    const u = (qx * dy - qy * dx) / denom;
+    if (t >= 0 && u >= 0 && u <= 1) return t;
+    return Infinity;
+  }
+
+  function polygonArea(points) {
+    let area = 0;
+    for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+      area += points[j][0] * points[i][1] - points[i][0] * points[j][1];
+    }
+    return area * 0.5;
+  }
+
+  Racer.math = {
+    TAU,
+    clamp,
+    lerp,
+    sigmoid,
+    normalizeAngle,
+    mulberry32,
+    hashSeed,
+    gaussian,
+    sampleCatmullRom,
+    sampleCatmullRomScalar,
+    pointSegmentDistanceSq,
+    raySegment,
+    polygonArea
+  };
+})(typeof globalThis !== 'undefined' ? (globalThis.Racer = globalThis.Racer || {}) : this);
+</script>
+<script>
+/* ---- 20-track.js ---- */
+(function (Racer) {
+  'use strict';
+
+  const {
+    clamp,
+    sampleCatmullRom,
+    sampleCatmullRomScalar,
+    pointSegmentDistanceSq,
+    raySegment,
+    polygonArea
+  } = Racer.math;
+
+  const GRID_SIZE = 80;
+  const SEGMENT_WALL = 0;
+  const SEGMENT_BALE = 1;
+
+  function buildTrack(def) {
+    if (!def || !def.controlPoints || def.controlPoints.length < 3) {
+      throw new Error('buildTrack requires a track definition with control points');
+    }
+
+    const samplesPerSegment = def.samplesPerSegment || 14;
+    const startIndex = def.startControlIndex || 0;
+    const points = sampleCatmullRom(def.controlPoints, samplesPerSegment);
+    const count = points.length / 2;
+
+    const cx = new Float64Array(count);
+    const cy = new Float64Array(count);
+    for (let i = 0; i < count; i++) {
+      cx[i] = points[i * 2];
+      cy[i] = points[i * 2 + 1];
+    }
+
+    const tangentX = new Float64Array(count);
+    const tangentY = new Float64Array(count);
+    const normalX = new Float64Array(count);
+    const normalY = new Float64Array(count);
+    for (let i = 0; i < count; i++) {
+      const a = (i - 1 + count) % count;
+      const b = (i + 1) % count;
+      let tx = cx[b] - cx[a];
+      let ty = cy[b] - cy[a];
+      const len = Math.hypot(tx, ty) || 1;
+      tx /= len;
+      ty /= len;
+      tangentX[i] = tx;
+      tangentY[i] = ty;
+      normalX[i] = -ty;
+      normalY[i] = tx;
+    }
+
+    const segLength = new Float64Array(count);
+    const cumulative = new Float64Array(count);
+    let totalLength = 0;
+    for (let i = 0; i < count; i++) {
+      const j = (i + 1) % count;
+      const len = Math.hypot(cx[j] - cx[i], cy[j] - cy[i]);
+      segLength[i] = len;
+      cumulative[i] = totalLength;
+      totalLength += len;
+    }
+
+    const halfWidths = new Float64Array(count);
+    let minWidth = Infinity;
+    let maxWidth = 0;
+    if (def.widths && def.widths.length) {
+      if (def.widths.length !== def.controlPoints.length) {
+        throw new Error(`Track ${def.id}: widths length must match controlPoints`);
+      }
+      const sampled = sampleCatmullRomScalar(def.widths, samplesPerSegment);
+      const minFull = def.minWidth || 40;
+      const maxFull = def.maxWidth || 300;
+      for (let i = 0; i < count; i++) {
+        const full = clamp(sampled[i], minFull, maxFull);
+        halfWidths[i] = full / 2;
+        if (full < minWidth) minWidth = full;
+        if (full > maxWidth) maxWidth = full;
+      }
+    } else {
+      const full = def.width || 100;
+      minWidth = full;
+      maxWidth = full;
+      halfWidths.fill(full / 2);
+    }
+
+    const left = new Float64Array(count * 2);
+    const right = new Float64Array(count * 2);
+    for (let i = 0; i < count; i++) {
+      const half = halfWidths[i];
+      left[i * 2] = cx[i] + normalX[i] * half;
+      left[i * 2 + 1] = cy[i] + normalY[i] * half;
+      right[i * 2] = cx[i] - normalX[i] * half;
+      right[i * 2 + 1] = cy[i] - normalY[i] * half;
+    }
+
+    const wallLoops = [loopFromFlat(left, count), loopFromFlat(right, count)];
+
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const loop of wallLoops) {
+      for (const [x, y] of loop) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+    const bounds = { minX, minY, maxX, maxY };
+
+    function nearestGlobal(px, py) {
+      let bestIndex = 0;
+      let bestDistSq = Infinity;
+      for (let i = 0; i < count; i++) {
+        const dx = px - cx[i];
+        const dy = py - cy[i];
+        const d = dx * dx + dy * dy;
+        if (d < bestDistSq) {
+          bestDistSq = d;
+          bestIndex = i;
+        }
+      }
+      return { index: bestIndex, dist: Math.sqrt(bestDistSq) };
+    }
+
+    function pointAtProgress(fraction) {
+      const target = clamp(fraction, 0, 0.999999) * totalLength;
+      let index = 0;
+      while (index + 1 < count && cumulative[index + 1] <= target) index++;
+      const t =
+        segLength[index] > 1e-9
+          ? clamp((target - cumulative[index]) / segLength[index], 0, 1)
+          : 0;
+      const next = (index + 1) % count;
+      return {
+        index,
+        t,
+        x: cx[index] + (cx[next] - cx[index]) * t,
+        y: cy[index] + (cy[next] - cy[index]) * t,
+        tangentX: tangentX[index],
+        tangentY: tangentY[index],
+        normalX: normalX[index],
+        normalY: normalY[index],
+        halfWidth: halfWidths[index] + (halfWidths[next] - halfWidths[index]) * t
+      };
+    }
+
+    const warnings = [];
+    const bales = (def.bales || []).map((definition, baleIndex) => {
+      const at = pointAtProgress(definition.t);
+      const lateral = clamp(definition.lateral || 0, -0.95, 0.95);
+      const angle = Math.atan2(at.tangentY, at.tangentX) + (definition.angle || 0);
+      const alongX = Math.cos(angle);
+      const alongY = Math.sin(angle);
+      const acrossX = -alongY;
+      const acrossY = alongX;
+      const length = definition.length || 30;
+      const width = definition.width || 18;
+      const x = at.x + at.normalX * lateral * at.halfWidth;
+      const y = at.y + at.normalY * lateral * at.halfWidth;
+      const halfLength = length / 2;
+      const halfBaleWidth = width / 2;
+      const corners = [
+        [x + alongX * halfLength + acrossX * halfBaleWidth, y + alongY * halfLength + acrossY * halfBaleWidth],
+        [x - alongX * halfLength + acrossX * halfBaleWidth, y - alongY * halfLength + acrossY * halfBaleWidth],
+        [x - alongX * halfLength - acrossX * halfBaleWidth, y - alongY * halfLength - acrossY * halfBaleWidth],
+        [x + alongX * halfLength - acrossX * halfBaleWidth, y + alongY * halfLength - acrossY * halfBaleWidth]
+      ];
+
+      let inside = true;
+      for (const corner of corners) {
+        const near = nearestGlobal(corner[0], corner[1]);
+        if (near.dist > halfWidths[near.index] - 1) {
+          inside = false;
+          break;
+        }
+      }
+      if (!inside) {
+        warnings.push(`Track ${def.id}: bale ${baleIndex} extends outside the track`);
+      }
+
+      return {
+        index: baleIndex,
+        x,
+        y,
+        angle,
+        length,
+        width,
+        corners,
+        t: definition.t,
+        lateral
+      };
+    });
+
+    const wallSegCount = count * 2;
+    const baleSegCount = bales.length * 4;
+    const segCount = wallSegCount + baleSegCount;
+    const sx1 = new Float64Array(segCount);
+    const sy1 = new Float64Array(segCount);
+    const sx2 = new Float64Array(segCount);
+    const sy2 = new Float64Array(segCount);
+    const segType = new Uint8Array(segCount);
+    const segBale = new Int16Array(segCount);
+    segBale.fill(-1);
+
+    let segIndex = 0;
+    for (const loop of wallLoops) {
+      for (let i = 0; i < count; i++) {
+        const j = (i + 1) % count;
+        sx1[segIndex] = loop[i][0];
+        sy1[segIndex] = loop[i][1];
+        sx2[segIndex] = loop[j][0];
+        sy2[segIndex] = loop[j][1];
+        segType[segIndex] = SEGMENT_WALL;
+        segIndex++;
+      }
+    }
+    for (const bale of bales) {
+      for (let edge = 0; edge < 4; edge++) {
+        const a = bale.corners[edge];
+        const b = bale.corners[(edge + 1) % 4];
+        sx1[segIndex] = a[0];
+        sy1[segIndex] = a[1];
+        sx2[segIndex] = b[0];
+        sy2[segIndex] = b[1];
+        segType[segIndex] = SEGMENT_BALE;
+        segBale[segIndex] = bale.index;
+        segIndex++;
+      }
+    }
+
+    const grid = new Map();
+    const gridOffsetX = Math.floor(minX / GRID_SIZE) - 1;
+    const gridOffsetY = Math.floor(minY / GRID_SIZE) - 1;
+    const cellKey = (gx, gy) => (gx - gridOffsetX) * 4096 + (gy - gridOffsetY);
+
+    function gridRange(x0, y0, x1, y1, fn) {
+      const gx0 = Math.floor(Math.min(x0, x1) / GRID_SIZE);
+      const gx1 = Math.floor(Math.max(x0, x1) / GRID_SIZE);
+      const gy0 = Math.floor(Math.min(y0, y1) / GRID_SIZE);
+      const gy1 = Math.floor(Math.max(y0, y1) / GRID_SIZE);
+      for (let gx = gx0; gx <= gx1; gx++) {
+        for (let gy = gy0; gy <= gy1; gy++) {
+          fn(cellKey(gx, gy));
+        }
+      }
+    }
+
+    for (let s = 0; s < segCount; s++) {
+      gridRange(sx1[s], sy1[s], sx2[s], sy2[s], (key) => {
+        let bucket = grid.get(key);
+        if (!bucket) {
+          bucket = [];
+          grid.set(key, bucket);
+        }
+        bucket.push(s);
+      });
+    }
+
+    const stamps = new Int32Array(segCount);
+    let stamp = 0;
+
+    const track = {
+      id: def.id || 'track',
+      name: def.name || def.id || 'Track',
+      camera: def.camera || 'fit',
+      cameraSpan: def.cameraSpan || 700,
+      maxSeconds: def.maxSeconds || null,
+      samplesPerSegment,
+      count,
+      cx,
+      cy,
+      tangentX,
+      tangentY,
+      normalX,
+      normalY,
+      segLength,
+      cumulative,
+      totalLength,
+      halfWidths,
+      halfWidth: maxWidth / 2,
+      minWidth,
+      maxWidth,
+      left,
+      right,
+      wallLoops,
+      outerLoop:
+        Math.abs(polygonArea(wallLoops[0])) > Math.abs(polygonArea(wallLoops[1]))
+          ? wallLoops[0]
+          : wallLoops[1],
+      innerLoop:
+        Math.abs(polygonArea(wallLoops[0])) > Math.abs(polygonArea(wallLoops[1]))
+          ? wallLoops[1]
+          : wallLoops[0],
+      bounds,
+      startIndex,
+      startX: cx[startIndex],
+      startY: cy[startIndex],
+      startHeading: Math.atan2(tangentY[startIndex], tangentX[startIndex]),
+      bales,
+      baleCount: bales.length,
+      warnings,
+      pointAtProgress,
+
+      nearest(px, py, hint) {
+        let bestIndex = 0;
+        let bestDistSq = Infinity;
+
+        if (hint == null) {
+          for (let i = 0; i < count; i++) {
+            const dx = px - cx[i];
+            const dy = py - cy[i];
+            const d = dx * dx + dy * dy;
+            if (d < bestDistSq) {
+              bestDistSq = d;
+              bestIndex = i;
+            }
+          }
+        } else {
+          const window = 12;
+          for (let k = -window; k <= window; k++) {
+            const i = (hint + k + count) % count;
+            const dx = px - cx[i];
+            const dy = py - cy[i];
+            const d = dx * dx + dy * dy;
+            if (d < bestDistSq) {
+              bestDistSq = d;
+              bestIndex = i;
+            }
+          }
+        }
+
+        const i = bestIndex;
+        const prev = (i - 1 + count) % count;
+        let progress = cumulative[i];
+        let lateral = (px - cx[i]) * normalX[i] + (py - cy[i]) * normalY[i];
+        let refinedDistSq = bestDistSq;
+
+        const j = (i + 1) % count;
+        const ax = cx[i];
+        const ay = cy[i];
+        const bx = cx[j];
+        const by = cy[j];
+        const abx = bx - ax;
+        const aby = by - ay;
+        const abLenSq = abx * abx + aby * aby;
+        if (abLenSq > 1e-9) {
+          let t = ((px - ax) * abx + (py - ay) * aby) / abLenSq;
+          if (t >= 0 && t <= 1.0001) {
+            t = clamp(t, 0, 1);
+            const qx = ax + abx * t;
+            const qy = ay + aby * t;
+            const dx = px - qx;
+            const dy = py - qy;
+            const d = dx * dx + dy * dy;
+            if (d <= refinedDistSq + 1e-6) {
+              refinedDistSq = d;
+              progress = cumulative[i] + t * segLength[i];
+              lateral = dx * normalX[i] + dy * normalY[i];
+            }
+          }
+        }
+
+        const pax = cx[prev];
+        const pay = cy[prev];
+        const pbx = cx[i];
+        const pby = cy[i];
+        const pabx = pbx - pax;
+        const paby = pby - pay;
+        const pabLenSq = pabx * pabx + paby * paby;
+        if (pabLenSq > 1e-9) {
+          let t = ((px - pax) * pabx + (py - pay) * paby) / pabLenSq;
+          if (t >= 0 && t <= 1.0001) {
+            t = clamp(t, 0, 1);
+            const qx = pax + pabx * t;
+            const qy = pay + paby * t;
+            const dx = px - qx;
+            const dy = py - qy;
+            const d = dx * dx + dy * dy;
+            if (d < refinedDistSq - 1e-6) {
+              refinedDistSq = d;
+              progress = cumulative[prev] + t * segLength[prev];
+              lateral = (px - qx) * normalX[i] + (py - qy) * normalY[i];
+            }
+          }
+        }
+
+        return {
+          index: i,
+          dist: Math.sqrt(refinedDistSq),
+          progress,
+          lateral,
+          halfWidth: halfWidths[i],
+          tangentAngle: Math.atan2(tangentY[i], tangentX[i])
+        };
+      },
+
+      raycast(ox, oy, dx, dy, maxDist) {
+        const ex = ox + dx * maxDist;
+        const ey = oy + dy * maxDist;
+        let nearest = maxDist;
+        stamp++;
+        const current = stamp;
+
+        gridRange(ox, oy, ex, ey, (key) => {
+          const bucket = grid.get(key);
+          if (!bucket) return;
+          for (let b = 0; b < bucket.length; b++) {
+            const s = bucket[b];
+            if (stamps[s] === current) continue;
+            stamps[s] = current;
+            const t = raySegment(ox, oy, dx, dy, sx1[s], sy1[s], sx2[s], sy2[s]);
+            if (t >= 0 && t < nearest) nearest = t;
+          }
+        });
+
+        return nearest;
+      },
+
+      wallDistanceSq(px, py, radius) {
+        let best = Infinity;
+        const r = radius + 1;
+        stamp++;
+        const current = stamp;
+
+        gridRange(px - r, py - r, px + r, py + r, (key) => {
+          const bucket = grid.get(key);
+          if (!bucket) return;
+          for (let b = 0; b < bucket.length; b++) {
+            const s = bucket[b];
+            if (stamps[s] === current) continue;
+            stamps[s] = current;
+            const d = pointSegmentDistanceSq(px, py, sx1[s], sy1[s], sx2[s], sy2[s]);
+            if (d < best) best = d;
+          }
+        });
+
+        return best;
+      },
+
+      collisionAt(px, py, radius) {
+        for (const bale of bales) {
+          const dx = px - bale.x;
+          const dy = py - bale.y;
+          const cos = Math.cos(bale.angle);
+          const sin = Math.sin(bale.angle);
+          const along = dx * cos + dy * sin;
+          const across = -dx * sin + dy * cos;
+          if (Math.abs(along) <= bale.length / 2 && Math.abs(across) <= bale.width / 2) {
+            return { type: 'bale', distSq: 0, baleIndex: bale.index };
+          }
+        }
+
+        let best = Infinity;
+        let bestSegment = -1;
+        const r = radius + 1;
+        stamp++;
+        const current = stamp;
+
+        gridRange(px - r, py - r, px + r, py + r, (key) => {
+          const bucket = grid.get(key);
+          if (!bucket) return;
+          for (let b = 0; b < bucket.length; b++) {
+            const s = bucket[b];
+            if (stamps[s] === current) continue;
+            stamps[s] = current;
+            const d = pointSegmentDistanceSq(px, py, sx1[s], sy1[s], sx2[s], sy2[s]);
+            if (d < best) {
+              best = d;
+              bestSegment = s;
+            }
+          }
+        });
+
+        if (best > radius * radius) return null;
+        return {
+          type: segType[bestSegment] === SEGMENT_BALE ? 'bale' : 'wall',
+          distSq: best,
+          baleIndex: segBale[bestSegment]
+        };
+      }
+    };
+
+    return track;
+  }
+
+  function loopFromFlat(flat, count) {
+    const loop = new Array(count);
+    for (let i = 0; i < count; i++) {
+      loop[i] = [flat[i * 2], flat[i * 2 + 1]];
+    }
+    return loop;
+  }
+
+  Racer.buildTrack = buildTrack;
+})(typeof globalThis !== 'undefined' ? (globalThis.Racer = globalThis.Racer || {}) : this);
+</script>
+<script>
+/* ---- 30-nn.js ---- */
+(function (Racer) {
+  'use strict';
+
+  const { clamp, sigmoid, gaussian } = Racer.math;
+
+  const EXTRA_INPUTS = 5;
+  const OUTPUTS = 3;
+  const HIDDEN_ACTIVATIONS = {
+    tanh: Math.tanh,
+    relu: (value) => (value > 0 ? value : 0),
+    sigmoid: (value) => 1 / (1 + Math.exp(-clamp(value, -30, 30))),
+    sin: Math.sin
+  };
+
+  function inputsConfig(config) {
+    return (config.nn && config.nn.inputs) || {};
+  }
+
+  function rayEnabled(config, index) {
+    const rays = inputsConfig(config).rays;
+    if (rays == null) return true;
+    if (Array.isArray(rays)) return rays[index] !== false;
+    return rays !== false;
+  }
+
+  function featureEnabled(config, key) {
+    return inputsConfig(config)[key] !== false;
+  }
+
+  function formatAngle(angle) {
+    return `${angle > 0 ? '+' : ''}${angle}\u00b0`;
+  }
+
+  function inputSpecs(config) {
+    const angles = config.sensors.anglesDeg;
+    const specs = [];
+    for (let i = 0; i < angles.length; i++) {
+      if (!rayEnabled(config, i)) continue;
+      specs.push({
+        key: `ray:${i}`,
+        label: formatAngle(angles[i]),
+        signed: false,
+        kind: 'ray',
+        index: i
+      });
+    }
+    if (featureEnabled(config, 'speed')) {
+      specs.push({ key: 'speed', label: 'speed', signed: false, kind: 'speed' });
+    }
+    if (featureEnabled(config, 'heading')) {
+      specs.push({ key: 'sin', label: 'sin', signed: true, kind: 'sin' });
+      specs.push({ key: 'cos', label: 'cos', signed: true, kind: 'cos' });
+    }
+    if (featureEnabled(config, 'lateral')) {
+      specs.push({ key: 'lateral', label: 'lateral', signed: true, kind: 'lateral' });
+    }
+    if (featureEnabled(config, 'steer')) {
+      specs.push({ key: 'steer', label: 'steer', signed: true, kind: 'steer' });
+    }
+    return specs;
+  }
+
+  function inputSize(config) {
+    return inputSpecs(config).length;
+  }
+
+  function layerSizes(config) {
+    return [inputSize(config)].concat(config.nn.hidden, [OUTPUTS]);
+  }
+
+  function genomeLength(sizes) {
+    let n = 0;
+    for (let i = 1; i < sizes.length; i++) {
+      n += sizes[i - 1] * sizes[i] + sizes[i];
+    }
+    return n;
+  }
+
+  function randomGenome(sizes, rng, scale) {
+    const genome = new Float32Array(genomeLength(sizes));
+    let offset = 0;
+    for (let i = 1; i < sizes.length; i++) {
+      const inSize = sizes[i - 1];
+      const outSize = sizes[i];
+      const fanScale = (scale || 1) / Math.sqrt(Math.max(1, inSize));
+      const wCount = inSize * outSize;
+      for (let w = 0; w < wCount; w++) {
+        genome[offset++] = gaussian(rng) * fanScale;
+      }
+      for (let b = 0; b < outSize; b++) {
+        genome[offset++] = gaussian(rng) * fanScale * 0.5;
+      }
+    }
+    const outBias = genome.length - OUTPUTS;
+    genome[outBias] = 0;
+    genome[outBias + 1] = 1.8;
+    genome[outBias + 2] = -1.8;
+    return genome;
+  }
+
+  function buildNet(sizes, genome) {
+    const layers = [];
+    let offset = 0;
+    for (let i = 1; i < sizes.length; i++) {
+      const inSize = sizes[i - 1];
+      const outSize = sizes[i];
+      const wCount = inSize * outSize;
+      layers.push({
+        inSize,
+        outSize,
+        W: genome.subarray(offset, offset + wCount),
+        B: genome.subarray(offset + wCount, offset + wCount + outSize)
+      });
+      offset += wCount + outSize;
+    }
+    return {
+      sizes,
+      layers,
+      acts: sizes.map((size) => new Float32Array(size)),
+      genome
+    };
+  }
+
+  function activationFn(option) {
+    if (typeof option === 'string') return HIDDEN_ACTIVATIONS[option] || Math.tanh;
+    if (option && option.nn) {
+      return HIDDEN_ACTIVATIONS[option.nn.hiddenActivation] || Math.tanh;
+    }
+    return Math.tanh;
+  }
+
+  function forward(net, input, activation) {
+    let prev = input;
+    const act = activationFn(activation);
+    const layers = net.layers;
+    for (let l = 0; l < layers.length; l++) {
+      const layer = layers[l];
+      const dst = net.acts[l + 1];
+      const W = layer.W;
+      const B = layer.B;
+      const inSize = layer.inSize;
+      const isOutput = l === layers.length - 1;
+      for (let o = 0; o < layer.outSize; o++) {
+        let sum = B[o];
+        const base = o * inSize;
+        for (let i = 0; i < inSize; i++) {
+          sum += W[base + i] * prev[i];
+        }
+        dst[o] = isOutput ? sum : act(sum);
+      }
+      prev = dst;
+    }
+    return prev;
+  }
+
+  function buildInputs(car, track, config, out) {
+    const range = config.sensors.range;
+    const sensorCount = car.sensors ? car.sensors.length : config.sensors.anglesDeg.length;
+    let k = 0;
+    for (let i = 0; i < sensorCount; i++) {
+      if (!rayEnabled(config, i)) continue;
+      out[k++] = clamp(car.sensors[i] / range, 0, 1);
+    }
+    if (featureEnabled(config, 'speed')) {
+      out[k++] = clamp(car.speed / config.car.maxSpeed, 0, 1.2);
+    }
+    if (featureEnabled(config, 'heading')) {
+      const i = car.lastIndex;
+      const trackAngle = Math.atan2(track.tangentY[i], track.tangentX[i]);
+      const err = Racer.math.normalizeAngle(trackAngle - car.heading);
+      out[k++] = Math.sin(err);
+      out[k++] = Math.cos(err);
+    }
+    if (featureEnabled(config, 'lateral')) {
+      out[k++] = clamp(
+        car.lateral / (track.halfWidths ? track.halfWidths[car.lastIndex] : track.halfWidth),
+        -1,
+        1
+      );
+    }
+    if (featureEnabled(config, 'steer')) {
+      out[k++] = clamp(car.steer / config.car.maxSteer, -1, 1);
+    }
+    return out;
+  }
+
+  function actionsFromOutput(raw) {
+    return {
+      steer: Math.tanh(raw[0]),
+      throttle: sigmoid(raw[1]),
+      brake: sigmoid(raw[2])
+    };
+  }
+
+  Racer.nn = {
+    EXTRA_INPUTS,
+    OUTPUTS,
+    HIDDEN_ACTIVATIONS,
+    inputSpecs,
+    inputSize,
+    rayEnabled,
+    featureEnabled,
+    layerSizes,
+    genomeLength,
+    randomGenome,
+    buildNet,
+    forward,
+    buildInputs,
+    actionsFromOutput
+  };
+})(typeof globalThis !== 'undefined' ? (globalThis.Racer = globalThis.Racer || {}) : this);
+</script>
+<script>
+/* ---- 40-car.js ---- */
+(function (Racer) {
+  'use strict';
+
+  const { clamp, normalizeAngle } = Racer.math;
+  const DEG = Math.PI / 180;
+  const CAR_MASS = 1;
+  const GRAVITY = 700;
+  const FRONT_WEIGHT = 0.6;
+  const FRONT_CORNERING = 2600;
+  const REAR_CORNERING = 700;
+  const LOW_SPEED_GRIP = 25;
+  const SUBSTEPS = 2;
+
+  function spawnCar(track, config, options) {
+    const cc = config.car;
+    const yaw = options && options.heading != null ? options.heading : track.startHeading;
+    const car = {
+      x: options && options.x != null ? options.x : track.startX,
+      y: options && options.y != null ? options.y : track.startY,
+      heading: yaw,
+      speed: 0,
+      vx: 0,
+      vy: 0,
+      yawRate: 0,
+      slipAngle: 0,
+      frontSlip: 0,
+      rearSlip: 0,
+      steer: 0,
+      throttle: 0,
+      brake: 0,
+      alive: true,
+      finished: false,
+      reason: null,
+      lastIndex: track.startIndex,
+      lastRawProgress: 0,
+      progress: 0,
+      maxProgress: 0,
+      laps: 0,
+      lateral: 0,
+      stuckSteps: 0,
+      actions: null,
+      sensorAngles: config.sensors.anglesDeg.map((deg) => deg * DEG),
+      sensors: new Float32Array(config.sensors.anglesDeg.length).fill(config.sensors.range),
+      hidden: false
+    };
+
+    car.sense = function sense() {
+      const range = config.sensors.range;
+      for (let i = 0; i < car.sensorAngles.length; i++) {
+        const a = car.heading + car.sensorAngles[i];
+        car.sensors[i] = track.raycast(car.x, car.y, Math.cos(a), Math.sin(a), range);
+      }
+    };
+
+    car.update = function update(actions, dt) {
+      if (!car.alive || car.finished) return;
+      dt = dt || config.sim.dt;
+
+      const steerInput = clamp(actions && actions.steer != null ? actions.steer : 0, -1, 1);
+      const throttle = clamp(actions && actions.throttle != null ? actions.throttle : 0, 0, 1);
+      const brake = clamp(actions && actions.brake != null ? actions.brake : 0, 0, 1);
+
+      car.throttle = throttle;
+      car.brake = brake;
+
+      const steerTarget = steerInput * cc.maxSteer;
+      const steerDelta = clamp(steerTarget - car.steer, -cc.steerRate * dt, cc.steerRate * dt);
+      car.steer += steerDelta;
+
+      const frontDist = cc.wheelBase * (1 - FRONT_WEIGHT);
+      const rearDist = cc.wheelBase - frontDist;
+      const inertia = (CAR_MASS * (cc.length * cc.length + cc.width * cc.width)) / 12;
+      const grip = Math.max(0.05, cc.surfaceGrip != null ? cc.surfaceGrip : 1);
+      const frontLoad = CAR_MASS * GRAVITY * (rearDist / cc.wheelBase);
+      const rearLoad = CAR_MASS * GRAVITY * (frontDist / cc.wheelBase);
+      const frontLimit = grip * frontLoad;
+      const rearLimit = grip * rearLoad;
+      const h = dt / SUBSTEPS;
+
+      for (let step = 0; step < SUBSTEPS; step++) {
+        const vx = car.vx;
+        const vy = car.vy;
+        const r = car.yawRate;
+        const speedMagnitude = Math.hypot(vx, vy);
+        const vRef = Math.max(vx, LOW_SPEED_GRIP);
+        const gripBlend = clamp(speedMagnitude / LOW_SPEED_GRIP, 0, 1);
+        const delta = car.steer;
+        const cosD = Math.cos(delta);
+        const sinD = Math.sin(delta);
+
+        const frontSlip = clamp(Math.atan2(vy + frontDist * r, vRef) - delta, -1.1, 1.1);
+        const rearSlip = clamp(Math.atan2(vy - rearDist * r, vRef), -1.1, 1.1);
+        car.frontSlip = frontSlip;
+        car.rearSlip = rearSlip;
+
+        const engineForce = throttle * cc.accel * CAR_MASS;
+        const brakeForce = brake * cc.brakeDecel * CAR_MASS;
+        let frontLong = engineForce - brakeForce * 0.6;
+        let frontLat = -FRONT_CORNERING * frontSlip * gripBlend;
+        const frontMag = Math.hypot(frontLong, frontLat);
+        if (frontMag > frontLimit) {
+          const scale = frontLimit / Math.max(frontMag, 1e-6);
+          frontLong *= scale;
+          frontLat *= scale;
+        }
+
+        let rearLong = -brakeForce * 0.4;
+        let rearLat = -REAR_CORNERING * rearSlip * gripBlend;
+        const rearMag = Math.hypot(rearLong, rearLat);
+        if (rearMag > rearLimit) {
+          const scale = rearLimit / Math.max(rearMag, 1e-6);
+          rearLong *= scale;
+          rearLat *= scale;
+        }
+
+        const frontBodyX = frontLong * cosD - frontLat * sinD;
+        const frontBodyY = frontLong * sinD + frontLat * cosD;
+        let forceX = frontBodyX + rearLong;
+        const forceY = frontBodyY + rearLat;
+        forceX -= cc.drag * vx;
+        if (Math.abs(vx) > 0.01) forceX -= cc.rolling * CAR_MASS * Math.sign(vx);
+
+        const yawTorque =
+          frontDist * frontBodyY - rearDist * rearLat;
+        let nextVx = vx + (forceX / CAR_MASS + r * vy) * h;
+        let nextVy = vy + (forceY / CAR_MASS - r * vx) * h;
+        let nextR = r + (yawTorque / inertia) * h;
+
+        if (throttle < 0.01 && brake < 0.01 && speedMagnitude < LOW_SPEED_GRIP) {
+          const settle = Math.exp(-8 * h);
+          nextVy *= settle;
+          nextR *= settle;
+        }
+        if (nextVx < 0) nextVx = 0;
+        if (nextVx > cc.maxSpeed) nextVx = cc.maxSpeed;
+
+        const headingMid = car.heading + nextR * h * 0.5;
+        const cosH = Math.cos(headingMid);
+        const sinH = Math.sin(headingMid);
+        car.x += (nextVx * cosH - nextVy * sinH) * h;
+        car.y += (nextVx * sinH + nextVy * cosH) * h;
+        car.heading = normalizeAngle(car.heading + nextR * h);
+        car.vx = nextVx;
+        car.vy = nextVy;
+        car.yawRate = nextR;
+      }
+
+      car.speed = Math.max(0, car.vx);
+      car.slipAngle = Math.atan2(car.vy, Math.max(car.vx, LOW_SPEED_GRIP));
+
+      const hit = track.collisionAt(car.x, car.y, cc.radius);
+      if (hit) {
+        car.alive = false;
+        car.reason = hit.type;
+        car.hitBale = hit.baleIndex;
+        car.speed = 0;
+        return;
+      }
+
+      const near = track.nearest(car.x, car.y, car.lastIndex);
+      car.lastIndex = near.index;
+      car.lateral = near.lateral;
+
+      let delta = near.progress - car.lastRawProgress;
+      if (delta > track.totalLength / 2) delta -= track.totalLength;
+      if (delta < -track.totalLength / 2) delta += track.totalLength;
+      car.lastRawProgress = near.progress;
+      car.progress += delta;
+
+      if (car.progress > car.maxProgress) car.maxProgress = car.progress;
+      car.laps = Math.floor(car.maxProgress / track.totalLength);
+
+      if (Math.hypot(car.vx, car.vy) < 3) {
+        car.stuckSteps++;
+        if (car.stuckSteps > (cc.stuckSeconds || 2.5) / dt) {
+          car.alive = false;
+          car.reason = 'stuck';
+        }
+      } else {
+        car.stuckSteps = 0;
+      }
+    };
+
+    car.sense();
+    return car;
+  }
+
+  Racer.spawnCar = spawnCar;
+})(typeof globalThis !== 'undefined' ? (globalThis.Racer = globalThis.Racer || {}) : this);
+</script>
+<script>
+/* ---- 50-ga.js ---- */
+(function (Racer) {
+  'use strict';
+
+  const { clamp, mulberry32, hashSeed, gaussian } = Racer.math;
+
+  function createEvolver(options) {
+    const config = options.config;
+    const track = options.track;
+    const baseSeed = options.seed != null ? options.seed : config.seed;
+    const sizes = Racer.nn.layerSizes(config);
+    const genomeLength = Racer.nn.genomeLength(sizes);
+    const ga = config.ga;
+    let timeLimitSeconds = options.timeLimitSeconds;
+    let lapLimit = options.lapLimit != null ? Math.max(1, Math.floor(options.lapLimit)) : 2;
+
+    const rngInit = mulberry32(hashSeed(baseSeed, 0x51ed));
+    let population = [];
+    for (const genome of options.genomes || []) {
+      if (population.length >= ga.population) break;
+      if (!genome || genome.length !== genomeLength) {
+        throw new Error(`Population genome length must be ${genomeLength}`);
+      }
+      population.push(genome instanceof Float32Array ? genome.slice() : Float32Array.from(genome));
+    }
+    while (population.length < ga.population) {
+      population.push(Racer.nn.randomGenome(sizes, rngInit));
+    }
+
+    let generation = 0;
+    const history = [];
+    let bestEverFitness = -Infinity;
+    let bestEverGenome = null;
+    let bestEverGeneration = -1;
+    let lastSummary = null;
+    let episode = null;
+
+    function sortResults(results) {
+      return results.slice().sort((a, b) => {
+        if (b.fitness !== a.fitness) return b.fitness - a.fitness;
+        return a.steps - b.steps;
+      });
+    }
+
+    function tournament(sorted, rng) {
+      const size = Math.max(1, Math.floor(ga.tournament || 1));
+      let best = null;
+      for (let k = 0; k < size; k++) {
+        const pick = sorted[Math.floor(rng() * sorted.length)];
+        if (!best || pick.fitness > best.fitness) best = pick;
+      }
+      return best;
+    }
+
+    function crossover(a, b, rng) {
+      const child = new Float32Array(genomeLength);
+      for (let i = 0; i < genomeLength; i++) {
+        child[i] = rng() < 0.5 ? a[i] : b[i];
+      }
+      return child;
+    }
+
+    function mutate(genome, rng) {
+      const resetRate = clamp(ga.resetRate || 0, 0, 1);
+      const mutationRate = clamp(ga.mutationRate || 0, 0, 1);
+      const sigma = Math.max(0, ga.mutationSigma || 0);
+      for (let i = 0; i < genome.length; i++) {
+        if (rng() < resetRate) {
+          genome[i] = gaussian(rng) * 0.5;
+        } else if (rng() < mutationRate) {
+          genome[i] = clamp(genome[i] + gaussian(rng) * sigma, -5, 5);
+        }
+      }
+      return genome;
+    }
+
+    function breed(sorted, rng) {
+      const target = Math.max(1, Math.floor(ga.population || 1));
+      const next = [];
+      const eliteCount = Math.min(
+        Math.max(0, Math.floor(ga.elite || 0)),
+        target,
+        sorted.length
+      );
+      for (let i = 0; i < eliteCount; i++) {
+        next.push(sorted[i].genome.slice());
+      }
+      const crossoverRate = clamp(ga.crossoverRate || 0, 0, 1);
+      while (next.length < target) {
+        const mother = tournament(sorted, rng);
+        const father = tournament(sorted, rng);
+        const child =
+          ga.crossover !== false && rng() < crossoverRate
+            ? crossover(mother.genome, father.genome, rng)
+            : mother.genome.slice();
+        next.push(mutate(child, rng));
+      }
+      return next;
+    }
+
+    function beginGeneration() {
+      const episodeOptions = {
+        track,
+        config,
+        genomes: population,
+        generation,
+        lapLimit
+      };
+      if (timeLimitSeconds !== undefined) episodeOptions.maxSeconds = timeLimitSeconds;
+      episode = Racer.episode.createEpisode(episodeOptions);
+      return episode;
+    }
+
+    function setTimeLimit(value) {
+      timeLimitSeconds = value;
+    }
+
+    function setLapLimit(value) {
+      lapLimit = Math.max(1, Math.floor(value || 2));
+    }
+
+    function completeGeneration(ep) {
+      if (!ep) ep = episode;
+      if (!ep) throw new Error('no active generation');
+      const results = ep.finish();
+      const sorted = sortResults(results);
+      const rng = mulberry32(hashSeed(baseSeed, generation + 1));
+
+      const mean = results.reduce((sum, r) => sum + r.fitness, 0) / results.length;
+      const best = sorted[0];
+
+      if (best.fitness > bestEverFitness) {
+        bestEverFitness = best.fitness;
+        bestEverGenome = best.genome.slice();
+        bestEverGeneration = ep.generation;
+      }
+
+      const summary = {
+        generation: ep.generation,
+        bestFitness: best.fitness,
+        meanFitness: mean,
+        bestIndex: best.index,
+        alive: ep.aliveCount,
+        finished: ep.finishedCount,
+        laps: best.laps || 0,
+        time: ep.simTime,
+        steps: ep.stepCount,
+        bestGenome: best.genome
+      };
+
+      history.push({
+        generation: summary.generation,
+        bestFitness: summary.bestFitness,
+        meanFitness: summary.meanFitness,
+        finished: summary.finished,
+        laps: summary.laps,
+        time: summary.time
+      });
+      lastSummary = summary;
+
+      population = breed(sorted, rng);
+      generation = ep.generation + 1;
+      episode = null;
+      return summary;
+    }
+
+    function runGeneration() {
+      const ep = beginGeneration();
+      while (!ep.done) ep.tick(30);
+      return completeGeneration(ep);
+    }
+
+    function runGenerations(count) {
+      const out = [];
+      for (let i = 0; i < count; i++) out.push(runGeneration());
+      return out;
+    }
+
+    function getStats() {
+      return {
+        generation,
+        bestEverFitness: isFinite(bestEverFitness) ? bestEverFitness : 0,
+        bestEverGenome: bestEverGenome ? Array.from(bestEverGenome) : null,
+        bestEverGeneration,
+        history: history.slice(),
+        lastSummary
+      };
+    }
+
+    return {
+      config,
+      track,
+      get generation() {
+        return generation;
+      },
+      get population() {
+        return population;
+      },
+      get bestEverFitness() {
+        return bestEverFitness;
+      },
+      get bestEverGenome() {
+        return bestEverGenome;
+      },
+      get bestEverGeneration() {
+        return bestEverGeneration;
+      },
+      get history() {
+        return history;
+      },
+      get episode() {
+        return episode;
+      },
+      beginGeneration,
+      completeGeneration,
+      runGeneration,
+      runGenerations,
+      setTimeLimit,
+      setLapLimit,
+      getStats
+    };
+  }
+
+  Racer.createEvolver = createEvolver;
+})(typeof globalThis !== 'undefined' ? (globalThis.Racer = globalThis.Racer || {}) : this);
+</script>
+<script>
+/* ---- 60-episode.js ---- */
+(function (Racer) {
+  'use strict';
+
+  function createEpisode(options) {
+    const track = options.track;
+    const config = options.config;
+    const genomes = options.genomes;
+    const generation = options.generation || 0;
+    const dt = config.sim.dt;
+    let maxSteps;
+    if (options.maxSteps != null) {
+      maxSteps = options.maxSteps;
+    } else if (options.maxSeconds === null || options.maxSeconds === 0) {
+      maxSteps = Infinity;
+    } else if (typeof options.maxSeconds === 'number' && isFinite(options.maxSeconds)) {
+      maxSteps = Math.max(1, Math.round(options.maxSeconds / dt));
+    } else {
+      maxSteps = Math.max(1, Math.round((track.maxSeconds || config.sim.maxSeconds) / dt));
+    }
+    const unlimited = maxSteps === Infinity;
+    const lapLimit = unlimited ? Math.max(1, Math.floor(options.lapLimit || 2)) : 0;
+    const stallSteps = unlimited
+      ? Math.max(1, Math.round((config.sim.unlimitedStallSeconds || 10) / dt))
+      : 0;
+    const sizes = Racer.nn.layerSizes(config);
+    const inputSize = Racer.nn.inputSize(config);
+
+    const cars = genomes.map((genome, index) => {
+      const car = Racer.spawnCar(track, config);
+      car.net = Racer.nn.buildNet(sizes, genome);
+      car.genome = genome;
+      car.genomeIndex = index;
+      car.inputs = new Float32Array(inputSize);
+      return car;
+    });
+
+    let stepCount = 0;
+    let done = false;
+    let results = null;
+    let bestIndex = 0;
+    let leaderIndex = 0;
+    let aliveCount = cars.length;
+    let finishedCount = 0;
+    const lastProgress = cars.map((car) => car.maxProgress);
+    const stallStepsByCar = new Array(cars.length).fill(0);
+
+    function refresh() {
+      aliveCount = 0;
+      finishedCount = 0;
+      let bestProgress = -Infinity;
+      let bestAliveProgress = -Infinity;
+      bestIndex = 0;
+      leaderIndex = -1;
+      for (let i = 0; i < cars.length; i++) {
+        const car = cars[i];
+        const running = car.alive && !car.finished;
+        if (running) aliveCount++;
+        if (car.laps >= 1) finishedCount++;
+        if (car.maxProgress > bestProgress) {
+          bestProgress = car.maxProgress;
+          bestIndex = i;
+        }
+        if (running && car.maxProgress > bestAliveProgress) {
+          bestAliveProgress = car.maxProgress;
+          leaderIndex = i;
+        }
+      }
+      if (leaderIndex < 0) leaderIndex = bestIndex;
+    }
+
+    function tick(count) {
+      count = count == null ? 1 : count;
+      if (done) return false;
+      const decisionEvery = Math.max(1, Math.floor(config.sim.decisionEvery || 1));
+      for (let s = 0; s < count && !done; s++) {
+        let active = false;
+        const decide = stepCount % decisionEvery === 0;
+        for (let i = 0; i < cars.length; i++) {
+          const car = cars[i];
+          if (!car.alive || car.finished) continue;
+          active = true;
+          if (decide || !car.actions) {
+            car.sense();
+            Racer.nn.buildInputs(car, track, config, car.inputs);
+            const raw = Racer.nn.forward(car.net, car.inputs, config);
+            car.actions = Racer.nn.actionsFromOutput(raw);
+          }
+          car.update(car.actions, dt);
+        }
+        if (unlimited) {
+          for (let i = 0; i < cars.length; i++) {
+            const car = cars[i];
+            if (!car.alive || car.finished) continue;
+            if (car.laps >= lapLimit) {
+              car.finished = true;
+              continue;
+            }
+            if (car.maxProgress > lastProgress[i] + 1e-6) {
+              lastProgress[i] = car.maxProgress;
+              stallStepsByCar[i] = 0;
+            } else {
+              stallStepsByCar[i]++;
+              if (stallStepsByCar[i] >= stallSteps) {
+                car.alive = false;
+                car.reason = 'stalled';
+                car.speed = 0;
+              }
+            }
+          }
+        }
+        stepCount++;
+        if (!active || stepCount >= maxSteps) {
+          done = true;
+        }
+      }
+      refresh();
+      return !done;
+    }
+
+    function finish() {
+      done = true;
+      refresh();
+      results = cars.map((car, index) => ({
+        index,
+        genome: car.genome,
+        fitness: car.maxProgress,
+        distance: car.maxProgress,
+        laps: car.laps || 0,
+        finished: !!car.finished,
+        alive: !!car.alive,
+        reason: car.reason,
+        steps: stepCount,
+        time: stepCount * dt
+      }));
+      return results;
+    }
+
+    refresh();
+
+    return {
+      cars,
+      generation,
+      maxSteps,
+      lapLimit,
+      unlimited,
+      get stepCount() {
+        return stepCount;
+      },
+      get done() {
+        return done;
+      },
+      get bestIndex() {
+        return bestIndex;
+      },
+      get leaderIndex() {
+        return leaderIndex;
+      },
+      get aliveCount() {
+        return aliveCount;
+      },
+      get finishedCount() {
+        return finishedCount;
+      },
+      get simTime() {
+        return stepCount * dt;
+      },
+      tick,
+      finish,
+      get results() {
+        return results;
+      }
+    };
+  }
+
+  Racer.episode = { createEpisode };
+})(typeof globalThis !== 'undefined' ? (globalThis.Racer = globalThis.Racer || {}) : this);
+</script>
+<script>
+/* ---- 70-harness.js ---- */
+(function (Racer) {
+  'use strict';
+
+  const { clamp, normalizeAngle } = Racer.math;
+
+  function createHarness(options) {
+    const config = options.config;
+    let track = options.track;
+    const renderer = options.renderer;
+    const dt = config.sim.dt;
+
+    const state = {
+      track,
+      cars: [],
+      gen: 0,
+      alive: 0,
+      bestIndex: -1,
+      leaderIndex: -1,
+      bestFitness: 0,
+      bestLaps: 0,
+      everBest: 0,
+      simTime: 0,
+      stepCount: 0,
+      mode: 'idle',
+      cameraMode: options.cameraMode || (options.track && options.track.camera) || 'fit',
+      cameraFollow:
+        options.cameraFollow != null
+          ? clamp(options.cameraFollow, 0, 1)
+          : config.render.cameraFollowDefault,
+      timeLimitSeconds: options.timeLimitSeconds,
+      lapLimit: options.lapLimit != null ? Math.max(1, Math.floor(options.lapLimit)) : 2,
+      runToken: 0
+    };
+
+    let renderEnabled = options.render !== false;
+    let manualInput = { steer: 0, throttle: 0, brake: 0 };
+    let evolver = null;
+    let episode = null;
+    let autoNext = true;
+    let lastBrain = null;
+    let lastBrainKey = '';
+    let lastSeed = config.seed;
+
+    function autopilot(car) {
+      const lookAhead = 60 + car.speed * 0.45;
+      let idx = car.lastIndex;
+      let walked = 0;
+      while (walked < lookAhead) {
+        walked += track.segLength[idx];
+        idx = (idx + 1) % track.count;
+      }
+      const tx = track.cx[idx];
+      const ty = track.cy[idx];
+      const desired = Math.atan2(ty - car.y, tx - car.x);
+      const err = normalizeAngle(desired - car.heading);
+      const steer = clamp(
+        Math.atan2(2 * config.car.wheelBase * Math.sin(err), lookAhead) / config.car.maxSteer,
+        -1,
+        1
+      );
+
+      const bendIdx = (car.lastIndex + 8) % track.count;
+      const bend = Math.abs(
+        normalizeAngle(
+          Math.atan2(track.tangentY[bendIdx], track.tangentX[bendIdx]) -
+            Math.atan2(track.tangentY[car.lastIndex], track.tangentX[car.lastIndex])
+        )
+      );
+      const speedTarget =
+        config.car.maxSpeed * clamp(0.9 - bend * 0.55 - Math.abs(err) * 0.5, 0.22, 0.9);
+      return {
+        steer,
+        throttle: car.speed < speedTarget ? 1 : 0,
+        brake: car.speed > speedTarget * 1.12 ? 0.7 : 0
+      };
+    }
+
+    function syncFromEpisode() {
+      if (!episode) return;
+      state.gen = episode.generation;
+      state.cars = episode.cars;
+      state.simTime = episode.simTime;
+      state.stepCount = episode.stepCount;
+      state.alive = episode.aliveCount;
+      state.bestIndex = episode.bestIndex;
+      state.leaderIndex = episode.leaderIndex;
+      let best = -Infinity;
+      for (let i = 0; i < episode.cars.length; i++) {
+        const p = episode.cars[i].maxProgress;
+        if (p > best) best = p;
+        if (p > state.everBest) state.everBest = p;
+      }
+      state.bestFitness = isFinite(best) ? best : 0;
+      const bestCar = episode.cars[episode.bestIndex];
+      state.bestLaps = bestCar ? bestCar.laps || 0 : 0;
+    }
+
+    function resetEvolution(seed, genomes) {
+      lastSeed = seed != null ? seed : config.seed;
+      evolver = Racer.createEvolver({
+        config,
+        track,
+        seed: lastSeed,
+        genomes: genomes || undefined,
+        timeLimitSeconds: state.timeLimitSeconds,
+        lapLimit: state.lapLimit
+      });
+      episode = null;
+      state.cars = [];
+      state.gen = 0;
+      state.alive = 0;
+      state.bestIndex = -1;
+      state.leaderIndex = -1;
+      state.bestFitness = 0;
+      state.bestLaps = 0;
+      state.everBest = 0;
+      state.simTime = 0;
+      state.stepCount = 0;
+      state.mode = 'evolve';
+      lastBrain = null;
+      lastBrainKey = '';
+      state.runToken += 1;
+      render();
+      return evolver.getStats();
+    }
+
+    function startGeneration() {
+      if (!evolver) resetEvolution();
+      episode = evolver.beginGeneration();
+      syncFromEpisode();
+      state.runToken += 1;
+      render();
+      return episode;
+    }
+
+    function completeActive() {
+      if (!episode) return null;
+      const summary = evolver.completeGeneration(episode);
+      state.everBest = Math.max(state.everBest, summary.bestFitness);
+      state.bestFitness = summary.bestFitness;
+      state.bestLaps = summary.laps || 0;
+      state.alive = 0;
+      state.cars = [];
+      state.simTime = summary.time;
+      state.stepCount = summary.steps;
+      episode = null;
+      return summary;
+    }
+
+    function tick(count) {
+      count = count == null ? 1 : count;
+      if (state.mode !== 'evolve') {
+        for (let s = 0; s < count; s++) {
+          let active = false;
+          for (let i = 0; i < state.cars.length; i++) {
+            const car = state.cars[i];
+            if (!car.alive || car.finished) continue;
+            active = true;
+            car.sense();
+            const actions = car.controller ? car.controller(car) : manualInput;
+            car.update(actions, dt);
+          }
+          state.stepCount++;
+          state.simTime += dt;
+          if (!active) break;
+        }
+        if (state.mode === 'demo') refreshDemo();
+        return state;
+      }
+
+      if (!episode) startGeneration();
+      let remaining = count;
+      while (remaining > 0) {
+        if (episode.done) {
+          completeActive();
+          if (!autoNext) {
+            return state;
+          }
+          startGeneration();
+        }
+        const before = episode.stepCount;
+        episode.tick(Math.min(remaining, 60));
+        remaining -= Math.max(1, episode.stepCount - before);
+        syncFromEpisode();
+      }
+      return state;
+    }
+
+    function refreshDemo() {
+      const car = state.cars[0];
+      if (car) {
+        state.bestIndex = 0;
+        state.leaderIndex = 0;
+        state.bestFitness = car.maxProgress;
+        state.bestLaps = car.laps || 0;
+        state.everBest = Math.max(state.everBest, car.maxProgress);
+        state.alive = car.alive && !car.finished ? 1 : 0;
+      }
+    }
+
+    function startDemo() {
+      const car = Racer.spawnCar(track, config);
+      car.controller = autopilot;
+      car.demo = true;
+      state.cars = [car];
+      state.gen = 0;
+      state.mode = 'demo';
+      state.simTime = 0;
+      state.stepCount = 0;
+      state.everBest = 0;
+      refreshDemo();
+      render();
+      return car;
+    }
+
+    function startManual() {
+      const car = Racer.spawnCar(track, config);
+      state.cars = [car];
+      state.gen = 0;
+      state.mode = 'manual';
+      state.simTime = 0;
+      state.stepCount = 0;
+      state.runToken += 1;
+      state.everBest = 0;
+      refreshDemo();
+      render();
+      return car;
+    }
+
+    function stepGeneration() {
+      if (state.mode !== 'evolve') resetEvolution();
+      if (!episode) startGeneration();
+      while (!episode.done) episode.tick(60);
+      const summary = completeActive();
+      render();
+      return summary;
+    }
+
+    function runGenerations(count) {
+      if (state.mode !== 'evolve') resetEvolution();
+      if (episode) completeActive();
+      const summaries = [];
+      for (let i = 0; i < count; i++) summaries.push(stepGeneration());
+      return summaries;
+    }
+
+    function runGeneration() {
+      return runGenerations(1)[0];
+    }
+
+    function render(options) {
+      options = options || {};
+      if (!renderEnabled) return null;
+      return renderer.draw({
+        track,
+        cars: state.cars,
+        bestIndex: state.bestIndex,
+        leaderIndex: state.leaderIndex,
+        cameraMode: state.cameraMode,
+        trackName: track.name,
+        gen: state.mode === 'evolve' ? state.gen : null,
+        alive: state.alive,
+        bestFitness: state.bestFitness,
+        bestLaps: state.bestLaps,
+        everBest: state.everBest,
+        simTime: state.simTime,
+        cameraFollow: state.cameraFollow,
+        runToken: state.runToken,
+        dtSim: options.dtSim,
+        dtReal: options.dtReal,
+        snapCamera: !!options.snapCamera
+      });
+    }
+
+    function setRenderEnabled(enabled) {
+      renderEnabled = !!enabled;
+    }
+
+    function setAutoNext(enabled) {
+      autoNext = !!enabled;
+    }
+
+    function setCameraMode(mode) {
+      if (mode !== 'fit' && mode !== 'follow') return;
+      state.cameraMode = mode;
+      render();
+    }
+
+    function setCameraFollow(value) {
+      state.cameraFollow = clamp(value, 0, 1);
+      render();
+    }
+
+    function setTimeLimit(value) {
+      state.timeLimitSeconds = value;
+      if (evolver && evolver.setTimeLimit) evolver.setTimeLimit(value);
+    }
+
+    function setLapLimit(value) {
+      state.lapLimit = Math.max(1, Math.floor(value || 2));
+      if (evolver && evolver.setLapLimit) evolver.setLapLimit(state.lapLimit);
+    }
+
+    function tuningRanges() {
+      return Racer.tuning.ranges;
+    }
+
+    function clampTuningNumber(value, range, fallback) {
+      const num = Number(value);
+      if (!Number.isFinite(num)) return fallback;
+      return clamp(num, range[0], range[1]);
+    }
+
+    function clampTuningInt(value, range, fallback) {
+      return Math.round(clampTuningNumber(value, range, fallback));
+    }
+
+    function tuningSnapshot() {
+      const nn = config.nn;
+      return {
+        ga: {
+          population: config.ga.population,
+          elite: config.ga.elite,
+          tournament: config.ga.tournament,
+          crossover: config.ga.crossover !== false,
+          crossoverRate: config.ga.crossoverRate,
+          mutationRate: config.ga.mutationRate,
+          mutationSigma: config.ga.mutationSigma,
+          resetRate: config.ga.resetRate
+        },
+        nn: {
+          hidden: Array.from(nn.hidden || []),
+          hiddenActivation: nn.hiddenActivation || 'tanh',
+          inputs: {
+            rays: Array.from(config.sensors.anglesDeg, (_, i) => Racer.nn.rayEnabled(config, i)),
+            speed: Racer.nn.featureEnabled(config, 'speed'),
+            heading: Racer.nn.featureEnabled(config, 'heading'),
+            lateral: Racer.nn.featureEnabled(config, 'lateral'),
+            steer: Racer.nn.featureEnabled(config, 'steer')
+          }
+        },
+        sensors: {
+          range: config.sensors.range
+        },
+        sim: {
+          decisionEvery: config.sim.decisionEvery
+        },
+        car: {
+          maxSpeed: config.car.maxSpeed,
+          accel: config.car.accel,
+          brakeDecel: config.car.brakeDecel,
+          maxSteer: config.car.maxSteer,
+          surfaceGrip: config.car.surfaceGrip
+        }
+      };
+    }
+
+    const initialTuning = tuningSnapshot();
+
+    function cloneTuning(value) {
+      return {
+        ga: Object.assign({}, value.ga),
+        nn: {
+          hidden: value.nn.hidden.slice(),
+          hiddenActivation: value.nn.hiddenActivation,
+          inputs: {
+            rays: value.nn.inputs.rays.slice(),
+            speed: value.nn.inputs.speed,
+            heading: value.nn.inputs.heading,
+            lateral: value.nn.inputs.lateral,
+            steer: value.nn.inputs.steer
+          }
+        },
+        sensors: Object.assign({}, value.sensors),
+        sim: Object.assign({}, value.sim),
+        car: Object.assign({}, value.car)
+      };
+    }
+
+    function mergeTuning(current, patch) {
+      patch = patch || {};
+      const next = cloneTuning(current);
+      if (patch.ga) Object.assign(next.ga, patch.ga);
+      if (patch.nn) {
+        if (patch.nn.hidden != null) next.nn.hidden = patch.nn.hidden.slice();
+        if (patch.nn.hiddenActivation != null) {
+          next.nn.hiddenActivation = patch.nn.hiddenActivation;
+        }
+        if (patch.nn.inputs) {
+          const inputs = patch.nn.inputs;
+          if (inputs.rays != null) next.nn.inputs.rays = inputs.rays.slice();
+          for (const key of ['speed', 'heading', 'lateral', 'steer']) {
+            if (inputs[key] != null) next.nn.inputs[key] = !!inputs[key];
+          }
+        }
+      }
+      if (patch.sensors) Object.assign(next.sensors, patch.sensors);
+      if (patch.sim) Object.assign(next.sim, patch.sim);
+      if (patch.car) Object.assign(next.car, patch.car);
+      return next;
+    }
+
+    function normalizeTuning(candidate) {
+      const ranges = tuningRanges();
+      const angles = config.sensors.anglesDeg;
+      const next = candidate;
+      next.ga.population = clampTuningInt(
+        next.ga.population,
+        ranges.population,
+        config.ga.population
+      );
+      next.ga.elite = clampTuningInt(
+        next.ga.elite,
+        [ranges.elite[0], Math.min(ranges.elite[1], next.ga.population)],
+        config.ga.elite
+      );
+      next.ga.tournament = clampTuningInt(
+        next.ga.tournament,
+        ranges.tournament,
+        config.ga.tournament
+      );
+      next.ga.crossover = next.ga.crossover !== false;
+      next.ga.crossoverRate = clampTuningNumber(
+        next.ga.crossoverRate,
+        ranges.crossoverRate,
+        config.ga.crossoverRate
+      );
+      next.ga.mutationRate = clampTuningNumber(
+        next.ga.mutationRate,
+        ranges.mutationRate,
+        config.ga.mutationRate
+      );
+      next.ga.mutationSigma = clampTuningNumber(
+        next.ga.mutationSigma,
+        ranges.mutationSigma,
+        config.ga.mutationSigma
+      );
+      next.ga.resetRate = clampTuningNumber(
+        next.ga.resetRate,
+        ranges.resetRate,
+        config.ga.resetRate
+      );
+
+      const hidden = Array.isArray(next.nn.hidden) ? next.nn.hidden : config.nn.hidden;
+      const depth = clampTuningInt(hidden.length, ranges.hiddenDepth, 1);
+      next.nn.hidden = [];
+      for (let i = 0; i < depth; i++) {
+        next.nn.hidden.push(
+          clampTuningInt(
+            hidden[i] != null ? hidden[i] : hidden[hidden.length - 1],
+            ranges.hiddenWidth,
+            12
+          )
+        );
+      }
+      if (!Racer.tuning.hiddenActivations.includes(next.nn.hiddenActivation)) {
+        next.nn.hiddenActivation = config.nn.hiddenActivation || 'tanh';
+      }
+
+      const rays = Array.isArray(next.nn.inputs.rays) ? next.nn.inputs.rays : [];
+      next.nn.inputs.rays = Array.from(angles, (_, i) => rays[i] !== false);
+      for (const key of ['speed', 'heading', 'lateral', 'steer']) {
+        next.nn.inputs[key] = next.nn.inputs[key] !== false;
+      }
+      let enabledScalars = next.nn.inputs.rays.filter(Boolean).length;
+      if (next.nn.inputs.heading) enabledScalars += 2;
+      if (next.nn.inputs.speed) enabledScalars += 1;
+      if (next.nn.inputs.lateral) enabledScalars += 1;
+      if (next.nn.inputs.steer) enabledScalars += 1;
+      if (enabledScalars === 0) {
+        throw new Error('At least one network input must stay enabled');
+      }
+
+      next.sensors.range = clampTuningNumber(
+        next.sensors.range,
+        ranges.sensorsRange,
+        config.sensors.range
+      );
+      next.sim.decisionEvery = clampTuningInt(
+        next.sim.decisionEvery,
+        ranges.decisionEvery,
+        config.sim.decisionEvery
+      );
+      next.car.maxSpeed = clampTuningNumber(
+        next.car.maxSpeed,
+        ranges.maxSpeed,
+        config.car.maxSpeed
+      );
+      next.car.accel = clampTuningNumber(
+        next.car.accel,
+        ranges.accel,
+        config.car.accel
+      );
+      next.car.brakeDecel = clampTuningNumber(
+        next.car.brakeDecel,
+        ranges.brakeDecel,
+        config.car.brakeDecel
+      );
+      const steerRange = [
+        (ranges.maxSteerDeg[0] * Math.PI) / 180,
+        (ranges.maxSteerDeg[1] * Math.PI) / 180
+      ];
+      next.car.maxSteer = clampTuningNumber(
+        next.car.maxSteer,
+        steerRange,
+        config.car.maxSteer
+      );
+      next.car.surfaceGrip = clampTuningNumber(
+        next.car.surfaceGrip,
+        ranges.surfaceGrip,
+        config.car.surfaceGrip
+      );
+      return next;
+    }
+
+    function commitTuning(next) {
+      Object.assign(config.ga, next.ga);
+      config.nn.hidden = next.nn.hidden.slice();
+      config.nn.hiddenActivation = next.nn.hiddenActivation;
+      config.nn.inputs = {
+        rays: next.nn.inputs.rays.slice(),
+        speed: next.nn.inputs.speed,
+        heading: next.nn.inputs.heading,
+        lateral: next.nn.inputs.lateral,
+        steer: next.nn.inputs.steer
+      };
+      config.sensors.range = next.sensors.range;
+      config.sim.decisionEvery = next.sim.decisionEvery;
+      Object.assign(config.car, next.car);
+    }
+
+    function brainShapeKey() {
+      return (
+        Racer.nn
+          .inputSpecs(config)
+          .map((spec) => spec.key)
+          .join('|') +
+        '#' +
+        config.nn.hidden.join(',')
+      );
+    }
+
+    function applyTuning(patch) {
+      const next = normalizeTuning(mergeTuning(tuningSnapshot(), patch));
+      const beforeShape = brainShapeKey();
+      const beforeActivation = config.nn.hiddenActivation;
+      commitTuning(next);
+      const shapeChanged = brainShapeKey() !== beforeShape;
+      if (shapeChanged || config.nn.hiddenActivation !== beforeActivation) {
+        lastBrain = null;
+        lastBrainKey = '';
+      }
+      if (shapeChanged) {
+        resetEvolution(lastSeed);
+      } else {
+        render();
+      }
+      return {
+        shapeChanged,
+        restarted: shapeChanged,
+        tuning: tuningSnapshot()
+      };
+    }
+
+    function resetTuning() {
+      return applyTuning(cloneTuning(initialTuning));
+    }
+
+    function randomizeTuning(rng) {
+      const rand = typeof rng === 'function' ? rng : Math.random;
+      const between = (min, max) => min + (max - min) * rand();
+      const round = (min, max) => Math.round(between(min, max));
+      const ranges = tuningRanges();
+      const angles = config.sensors.anglesDeg;
+      const depth = round(ranges.hiddenDepth[0], Math.min(3, ranges.hiddenDepth[1]));
+      const hidden = [];
+      for (let i = 0; i < depth; i++) hidden.push(round(4, Math.min(20, ranges.hiddenWidth[1])));
+      const rays = angles.map(() => rand() > 0.25);
+      const inputs = {
+        rays,
+        speed: rand() > 0.2,
+        heading: rand() > 0.2,
+        lateral: rand() > 0.2,
+        steer: rand() > 0.2
+      };
+      if (
+        !rays.some(Boolean) &&
+        !inputs.speed &&
+        !inputs.heading &&
+        !inputs.lateral &&
+        !inputs.steer
+      ) {
+        inputs.rays[Math.floor(angles.length / 2)] = true;
+      }
+      return applyTuning({
+        ga: {
+          population: round(20, 160),
+          elite: round(0, 6),
+          tournament: round(1, 8),
+          crossover: rand() > 0.2,
+          crossoverRate: between(0.4, 1),
+          mutationRate: between(0.01, 0.3),
+          mutationSigma: between(0.02, 0.25),
+          resetRate: between(0, 0.02)
+        },
+        nn: {
+          hidden,
+          hiddenActivation:
+            Racer.tuning.hiddenActivations[
+              Math.floor(rand() * Racer.tuning.hiddenActivations.length)
+            ],
+          inputs
+        },
+        sensors: { range: round(100, 300) },
+        sim: { decisionEvery: round(ranges.decisionEvery[0], Math.min(4, ranges.decisionEvery[1])) },
+        car: {
+          maxSpeed: round(150, 500),
+          accel: round(80, 350),
+          brakeDecel: round(200, 800),
+          maxSteer: (between(20, 55) * Math.PI) / 180,
+          surfaceGrip: between(0.3, 1.1)
+        }
+      });
+    }
+
+    function setTrackById(id, options2) {
+      const def = Racer.getTrackDef(id);
+      if (!def) throw new Error(`Unknown track: ${id}`);
+      track = Racer.buildTrack(def);
+      Racer.track = track;
+      state.track = track;
+      state.cameraMode = (options2 && options2.cameraMode) || track.camera || 'fit';
+      state.timeLimitSeconds = undefined;
+      lastBrain = null;
+      lastBrainKey = '';
+      if (renderer && renderer.resetCamera) renderer.resetCamera();
+      resetEvolution(options2 && options2.seed != null ? options2.seed : undefined);
+      return getTrackInfo();
+    }
+
+    function getTracks() {
+      return Racer.trackDefs.map((def) => ({
+        id: def.id,
+        name: def.name,
+        camera: def.camera || 'fit',
+        cameraSpan: def.cameraSpan || 700,
+        maxSeconds: def.maxSeconds || config.sim.maxSeconds,
+        width: def.width,
+        widths: def.widths ? def.widths.slice() : null,
+        baleCount: def.bales ? def.bales.length : 0
+      }));
+    }
+
+    function setInput(input) {
+      manualInput = {
+        steer: clamp(input.steer || 0, -1, 1),
+        throttle: clamp(input.throttle || 0, 0, 1),
+        brake: clamp(input.brake || 0, 0, 1)
+      };
+    }
+
+    function carSnapshot(car, index) {
+      return {
+        index,
+        x: car.x,
+        y: car.y,
+        heading: car.heading,
+        speed: car.speed,
+        vy: car.vy,
+        yawRate: car.yawRate,
+        slipAngle: car.slipAngle,
+        frontSlip: car.frontSlip,
+        rearSlip: car.rearSlip,
+        steer: car.steer,
+        throttle: car.throttle,
+        brake: car.brake,
+        alive: car.alive,
+        finished: !!car.finished,
+        reason: car.reason,
+        hitBale: car.hitBale,
+        progress: car.progress,
+        maxProgress: car.maxProgress,
+        lateral: car.lateral,
+        laps: car.laps || 0,
+        lastIndex: car.lastIndex,
+        sensors: Array.from(car.sensors),
+        sensorAngles: car.sensorAngles.slice()
+      };
+    }
+
+    function getCars() {
+      return state.cars.map(carSnapshot);
+    }
+
+    function getStats() {
+      const stats = evolver ? evolver.getStats() : null;
+      return {
+        mode: state.mode,
+        generation: state.gen,
+        trackId: track.id,
+        trackName: track.name,
+        alive: state.alive,
+        leaderIndex: state.leaderIndex,
+        cameraMode: state.cameraMode,
+        camera: renderer && renderer.stats ? renderer.stats.camera : null,
+        baleCount: track.baleCount,
+        minWidth: track.minWidth,
+        maxWidth: track.maxWidth,
+        bestFitness: state.bestFitness,
+        bestLaps: state.bestLaps,
+        everBest: stats ? stats.bestEverFitness : state.everBest,
+        everBestGeneration: stats ? stats.bestEverGeneration : -1,
+        simTime: state.simTime,
+        stepCount: state.stepCount,
+        episodeProgress: episode ? episode.stepCount / episode.maxSteps : 0,
+        episodeDone: episode ? episode.done : true,
+        history: stats ? stats.history : [],
+        bestEverGenome: stats ? stats.bestEverGenome : null
+      };
+    }
+
+    function getHistory() {
+      return evolver ? evolver.getStats().history : [];
+    }
+
+    function populationSizesMatch(payload) {
+      const sizes = Racer.nn.layerSizes(config);
+      if (!Array.isArray(payload.sizes) || payload.sizes.length !== sizes.length) return false;
+      for (let i = 0; i < sizes.length; i++) {
+        if (payload.sizes[i] !== sizes[i]) return false;
+      }
+      return true;
+    }
+
+    function parsePopulation(payload) {
+      if (!payload || payload.kind !== 'racer-population') {
+        throw new Error('Not a Racer population file');
+      }
+      if (!populationSizesMatch(payload)) {
+        throw new Error('Population is incompatible with this network');
+      }
+      const currentKeys = Racer.nn.inputSpecs(config).map((spec) => spec.key);
+      if (Array.isArray(payload.inputKeys)) {
+        if (
+          payload.inputKeys.length !== currentKeys.length ||
+          payload.inputKeys.some((key, i) => key !== currentKeys[i])
+        ) {
+          throw new Error('Population is incompatible with this network');
+        }
+      }
+      const expected = Racer.nn.genomeLength(Racer.nn.layerSizes(config));
+      if (!Array.isArray(payload.population) || payload.population.length === 0) {
+        throw new Error('Population is empty');
+      }
+      const genomes = [];
+      for (const genome of payload.population) {
+        if (!genome || genome.length !== expected) {
+          throw new Error(`Genome length must be ${expected}`);
+        }
+        genomes.push(Float32Array.from(genome));
+        if (genomes.length >= config.ga.population) break;
+      }
+      return genomes;
+    }
+
+    function exportPopulation() {
+      if (!evolver || state.mode !== 'evolve' || !evolver.population.length) return null;
+      return {
+        version: 1,
+        kind: 'racer-population',
+        createdAt: new Date().toISOString(),
+        trackId: track.id,
+        trackName: track.name,
+        generation: state.gen,
+        sizes: Racer.nn.layerSizes(config),
+        inputKeys: Racer.nn.inputSpecs(config).map((spec) => spec.key),
+        hiddenActivation: config.nn.hiddenActivation || 'tanh',
+        sensors: config.sensors,
+        population: evolver.population.map((genome) => Array.from(genome))
+      };
+    }
+
+    function importPopulation(payload) {
+      const genomes = parsePopulation(payload);
+      resetEvolution(undefined, genomes);
+      return {
+        count: genomes.length,
+        sourceTrack: payload.trackName || payload.trackId || 'unknown',
+        sourceGeneration: payload.generation != null ? payload.generation : null
+      };
+    }
+
+    function getPopulation() {
+      if (!evolver) return [];
+      return evolver.population.map((genome) => Array.from(genome));
+    }
+
+    function brainInputLabels() {
+      return Racer.nn.inputSpecs(config).map((spec) => spec.label);
+    }
+
+    function getLeaderBrain() {
+      const car = state.leaderIndex >= 0 ? state.cars[state.leaderIndex] : null;
+      if (!episode || !car || !car.net || !car.inputs) {
+        if (lastBrain) lastBrain.stale = true;
+        return lastBrain;
+      }
+
+      const decisionInterval = Math.max(1, Math.floor(config.sim.decisionEvery || 1));
+      const decisionStep = Math.floor(state.stepCount / decisionInterval);
+      const key = `${state.gen}:${state.leaderIndex}:${decisionStep}:${config.nn.hidden.join(',')}`;
+      if (lastBrain && key === lastBrainKey) return lastBrain;
+
+      const sizes = Racer.nn.layerSizes(config);
+      const specs = Racer.nn.inputSpecs(config);
+      const layers = sizes.map((size, index) => ({
+        name: index === 0 ? 'input' : index === sizes.length - 1 ? 'output' : `hidden ${index}`,
+        size,
+        values: index === 0 ? Array.from(car.inputs) : Array.from(car.net.acts[index])
+      }));
+
+      const weights = [];
+      const biases = [];
+      for (let i = 1; i < sizes.length; i++) {
+        weights.push(Array.from(car.net.layers[i - 1].W));
+        biases.push(Array.from(car.net.layers[i - 1].B));
+      }
+
+      const rawOutputs = layers[layers.length - 1].values.slice();
+      const actions = Racer.nn.actionsFromOutput(rawOutputs);
+
+      lastBrain = {
+        index: state.leaderIndex,
+        generation: state.gen,
+        step: state.stepCount,
+        decisionStep,
+        time: state.simTime,
+        progress: car.maxProgress,
+        laps: car.laps || 0,
+        speed: car.speed,
+        alive: !!car.alive,
+        finished: !!car.finished,
+        stale: false,
+        sizes,
+        labels: specs.map((spec) => spec.label),
+        inputSigned: specs.map((spec) => spec.signed),
+        inputs: layers[0].values.slice(),
+        layers,
+        weights,
+        biases,
+        rawOutputs,
+        actions
+      };
+      lastBrainKey = key;
+      return lastBrain;
+    }
+
+    function getTrackInfo() {
+      return {
+        id: track.id,
+        name: track.name,
+        camera: track.camera,
+        cameraSpan: track.cameraSpan,
+        maxSeconds: track.maxSeconds,
+        count: track.count,
+        totalLength: track.totalLength,
+        halfWidth: track.halfWidth,
+        minWidth: track.minWidth,
+        maxWidth: track.maxWidth,
+        baleCount: track.baleCount,
+        bales: track.bales.map((bale) => ({
+          index: bale.index,
+          x: bale.x,
+          y: bale.y,
+          angle: bale.angle,
+          length: bale.length,
+          width: bale.width
+        })),
+        bounds: track.bounds,
+        start: { x: track.startX, y: track.startY, heading: track.startHeading },
+        centerline: Array.from({ length: track.count }, (_, i) => [track.cx[i], track.cy[i]])
+      };
+    }
+
+    function snapshot() {
+      return Object.assign({ cars: getCars(), track: getTrackInfo() }, getStats());
+    }
+
+    resetEvolution();
+
+    return {
+      state,
+      config,
+      get track() {
+        return track;
+      },
+      get cameraMode() {
+        return state.cameraMode;
+      },
+      resetEvolution,
+      startGeneration,
+      completeActive,
+      stepGeneration,
+      runGeneration,
+      runGenerations,
+      tick,
+      render,
+      setRenderEnabled,
+      setAutoNext,
+      setCameraMode,
+      setCameraFollow,
+      setTimeLimit,
+      setLapLimit,
+      getTuning: tuningSnapshot,
+      applyTuning,
+      resetTuning,
+      randomizeTuning,
+      setTrackById,
+      getTracks,
+      setInput,
+      getCars,
+      getStats,
+      getHistory,
+      exportPopulation,
+      importPopulation,
+      getPopulation,
+      getLeaderBrain,
+      getTrackInfo,
+      snapshot,
+      startDemo,
+      startManual,
+      autopilot,
+      get episode() {
+        return episode;
+      },
+      get evolver() {
+        return evolver;
+      }
+    };
+  }
+
+  Racer.createHarness = createHarness;
+})(typeof globalThis !== 'undefined' ? (globalThis.Racer = globalThis.Racer || {}) : this);
+</script>
+<script>
+/* ---- 80-renderer.js ---- */
+(function (Racer) {
+  'use strict';
+
+  const TAU = Math.PI * 2;
+  const { clamp } = Racer.math;
+  const COLORS = {
+    bg0: '#0b1117',
+    bg1: '#0d151c',
+    grass: '#122018',
+    asphalt: '#2b323b',
+    asphaltEdge: '#343d47',
+    curbLight: '#d7dde6',
+    curbDark: '#d24b3f',
+    bale: '#c9a64e',
+    baleEdge: '#7d6428',
+    baleBand: '#8c7334',
+    baleShadow: 'rgba(0, 0, 0, 0.28)',
+    centerline: 'rgba(233, 240, 248, 0.22)',
+    hud: 'rgba(232, 238, 245, 0.85)',
+    hudMuted: 'rgba(143, 161, 179, 0.8)'
+  };
+
+  const viewGeometry = {
+    visualBounds(track, edgeWidth) {
+      const bounds = track.bounds;
+      const margin = Math.max(0, edgeWidth || 0) / 2;
+      return {
+        minX: bounds.minX - margin,
+        minY: bounds.minY - margin,
+        maxX: bounds.maxX + margin,
+        maxY: bounds.maxY + margin
+      };
+    },
+
+    rotatedSize(bounds, rotation) {
+      const bw = bounds.maxX - bounds.minX;
+      const bh = bounds.maxY - bounds.minY;
+      const c = Math.abs(Math.cos(rotation || 0));
+      const s = Math.abs(Math.sin(rotation || 0));
+      return { width: bw * c + bh * s, height: bw * s + bh * c };
+    },
+
+    coverScale(bounds, width, height, rotation) {
+      const size = viewGeometry.rotatedSize(bounds, rotation);
+      return Math.max(width / Math.max(1, size.width), height / Math.max(1, size.height));
+    },
+
+    insets(insets) {
+      const read = (key) => {
+        const value = insets && insets[key];
+        return Number.isFinite(value) && value > 0 ? value : 0;
+      };
+      return {
+        top: read('top'),
+        right: read('right'),
+        bottom: read('bottom'),
+        left: read('left')
+      };
+    },
+
+    fitScale(bounds, width, height, padding, rotation, insets) {
+      const size = viewGeometry.rotatedSize(bounds, rotation);
+      const extra = viewGeometry.insets(insets);
+      return Math.min(
+        (width - padding * 2 - extra.left - extra.right) / Math.max(1, size.width),
+        (height - padding * 2 - extra.top - extra.bottom) / Math.max(1, size.height)
+      );
+    },
+
+    fitFrame(bounds, width, height, padding, rotation, insets) {
+      const extra = viewGeometry.insets(insets);
+      const availableW = Math.max(1, width - padding * 2 - extra.left - extra.right);
+      const availableH = Math.max(1, height - padding * 2 - extra.top - extra.bottom);
+      const size = viewGeometry.rotatedSize(bounds, rotation);
+      const scale = Math.max(
+        0.0001,
+        Math.min(
+          availableW / Math.max(1, size.width),
+          availableH / Math.max(1, size.height)
+        )
+      );
+      const safeCenterX = padding + extra.left + availableW / 2;
+      const safeCenterY = padding + extra.top + availableH / 2;
+      const offsetX = (safeCenterX - width / 2) / scale;
+      const offsetY = (safeCenterY - height / 2) / scale;
+      const cos = Math.cos(rotation || 0);
+      const sin = Math.sin(rotation || 0);
+      const worldOffsetX = offsetX * cos + offsetY * sin;
+      const worldOffsetY = -offsetX * sin + offsetY * cos;
+      return {
+        scale,
+        centerX: (bounds.minX + bounds.maxX) / 2 - worldOffsetX,
+        centerY: (bounds.minY + bounds.maxY) / 2 - worldOffsetY
+      };
+    },
+
+    signedQuarterTurn(startHeading, width, height) {
+      const hx = Math.cos(startHeading);
+      const hy = Math.sin(startHeading);
+      const portrait = height >= width;
+      const plusScore = portrait ? -hx : -hy;
+      const minusScore = portrait ? hx : hy;
+      return plusScore >= minusScore ? Math.PI / 2 : -Math.PI / 2;
+    },
+
+    chooseRotation(bounds, width, height, padding, startHeading, previous, sameTrack) {
+      const scale0 = viewGeometry.fitScale(bounds, width, height, padding, 0);
+      const scale90 = viewGeometry.fitScale(bounds, width, height, padding, Math.PI / 2);
+      const wasRotated =
+        sameTrack === true && Math.abs(Math.abs(previous || 0) - Math.PI / 2) < 0.01;
+      const rotate = wasRotated ? !(scale0 > scale90 * 1.06) : scale90 > scale0 * 1.06;
+      return rotate
+        ? viewGeometry.signedQuarterTurn(startHeading || 0, width, height)
+        : 0;
+    },
+
+    projectPoint(x, y, camera) {
+      const dx = x - camera.centerX;
+      const dy = y - camera.centerY;
+      const cos = Math.cos(camera.rotation || 0);
+      const sin = Math.sin(camera.rotation || 0);
+      const rx = dx * cos - dy * sin;
+      const ry = dx * sin + dy * cos;
+      return {
+        x: camera.viewX + camera.viewW / 2 + rx * camera.scale,
+        y: camera.viewY + camera.viewH / 2 + ry * camera.scale
+      };
+    },
+
+    projectBounds(bounds, camera) {
+      const xs = [bounds.minX, bounds.maxX];
+      const ys = [bounds.minY, bounds.maxY];
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const x of xs) {
+        for (const y of ys) {
+          const p = viewGeometry.projectPoint(x, y, camera);
+          if (p.x < minX) minX = p.x;
+          if (p.x > maxX) maxX = p.x;
+          if (p.y < minY) minY = p.y;
+          if (p.y > maxY) maxY = p.y;
+        }
+      }
+      return { minX, minY, maxX, maxY };
+    },
+
+    centerLimits(bounds, scale, width, height, rotation) {
+      const safeScale = Math.max(0.0001, scale);
+      const cos = Math.abs(Math.cos(rotation || 0));
+      const sin = Math.abs(Math.sin(rotation || 0));
+      const screenHalfW = width / (2 * safeScale);
+      const screenHalfH = height / (2 * safeScale);
+      const halfWorldX = cos * screenHalfW + sin * screenHalfH;
+      const halfWorldY = sin * screenHalfW + cos * screenHalfH;
+      const axis = (min, max, half) => {
+        const low = min + half;
+        const high = max - half;
+        if (low <= high) return { min: low, max: high };
+        const center = (min + max) / 2;
+        return { min: center, max: center };
+      };
+      return {
+        x: axis(bounds.minX, bounds.maxX, halfWorldX),
+        y: axis(bounds.minY, bounds.maxY, halfWorldY)
+      };
+    },
+
+    clampCenter(x, y, bounds, scale, width, height, rotation) {
+      const limits = viewGeometry.centerLimits(bounds, scale, width, height, rotation);
+      return {
+        x: clamp(x, limits.x.min, limits.x.max),
+        y: clamp(y, limits.y.min, limits.y.max)
+      };
+    }
+  };
+
+  function createSkidMarks(config) {
+    const cc = config.car;
+    const frontAxle = cc.wheelBase * 0.4;
+    const rearAxle = cc.wheelBase - frontAxle;
+    const tireWidth = Math.max(2.5, cc.width * 0.22);
+    const tireY = Math.max(0, cc.width / 2 - tireWidth / 2 - 1.2);
+    const threshold = config.render.skidThreshold != null ? config.render.skidThreshold : 0.1;
+    const minSpeed = config.render.skidMinSpeed != null ? config.render.skidMinSpeed : 65;
+    const minLateral = config.render.skidMinLateral != null ? config.render.skidMinLateral : 12;
+    const fadeSeconds = config.render.skidFadeSeconds || 8;
+    const maxSegments = config.render.skidMaxSegments || 2000;
+    const maxJump = Math.max(cc.length * 2.5, 60);
+    const segments = [];
+    const previous = new Map();
+    let currentTrack = null;
+    let currentRunToken = null;
+
+    function reset() {
+      segments.length = 0;
+      previous.clear();
+    }
+
+    function contacts(car) {
+      const cos = Math.cos(car.heading);
+      const sin = Math.sin(car.heading);
+      const point = (side) => {
+        const localY = side * tireY;
+        return {
+          x: car.x + cos * frontAxle - sin * localY,
+          y: car.y + sin * frontAxle + cos * localY
+        };
+      };
+      return { left: point(-1), right: point(1) };
+    }
+
+    function update(state) {
+      if (!state) return;
+      const track = state.track || null;
+      const token = state.runToken != null ? state.runToken : null;
+      if (track !== currentTrack || (token !== null && token !== currentRunToken)) {
+        reset();
+        currentTrack = track;
+        currentRunToken = token;
+      }
+
+      const dt = Math.max(0, state.dtSim || 0);
+      if (dt > 0 && segments.length) {
+        let write = 0;
+        for (let i = 0; i < segments.length; i++) {
+          const seg = segments[i];
+          seg.age += dt;
+          if (seg.age < seg.life) {
+            segments[write++] = seg;
+          }
+        }
+        segments.length = write;
+      }
+
+      const cars = state.cars;
+      if (!cars) return;
+      for (let i = 0; i < cars.length; i++) {
+        const car = cars[i];
+        if (!car || !car.alive || car.finished || car.hidden) {
+          if (car) previous.delete(car);
+          continue;
+        }
+        const bodySlip = Math.abs(car.slipAngle || 0);
+        const slip = Math.max(
+          bodySlip,
+          Math.abs(car.frontSlip || 0),
+          Math.abs(car.rearSlip || 0)
+        );
+        const vx = car.vx || 0;
+        const vy = car.vy || 0;
+        const yawRate = car.yawRate || 0;
+        const speed = Math.hypot(vx, vy);
+        const lateralSpeed = Math.max(
+          Math.abs(vy),
+          Math.abs(vy + frontAxle * yawRate),
+          Math.abs(vy - rearAxle * yawRate)
+        );
+        if (slip <= threshold || speed < minSpeed || lateralSpeed < minLateral) {
+          previous.delete(car);
+          continue;
+        }
+        const intensity = clamp((slip - threshold) / 0.3, 0, 1);
+        const current = contacts(car);
+        const old = previous.get(car);
+        previous.set(car, current);
+        if (!old) continue;
+        const dx = current.left.x - old.left.x;
+        const dy = current.left.y - old.left.y;
+        if (Math.hypot(dx, dy) > maxJump) continue;
+        const width = tireWidth * (0.9 + intensity * 0.25);
+        const alpha = 0.22 + intensity * 0.5;
+        const life = fadeSeconds * (0.7 + intensity * 0.3);
+        for (const side of ['left', 'right']) {
+          const a = old[side];
+          const b = current[side];
+          if (Math.hypot(b.x - a.x, b.y - a.y) < 0.05) continue;
+          segments.push({
+            x1: a.x,
+            y1: a.y,
+            x2: b.x,
+            y2: b.y,
+            width,
+            alpha,
+            age: 0,
+            life
+          });
+        }
+      }
+      if (segments.length > maxSegments) {
+        segments.splice(0, segments.length - maxSegments);
+      }
+    }
+
+    function draw(ctx) {
+      if (!segments.length) return;
+      ctx.save();
+      ctx.lineCap = 'round';
+      for (let i = 0; i < segments.length; i++) {
+        const seg = segments[i];
+        const remaining = 1 - seg.age / seg.life;
+        if (remaining <= 0) continue;
+        const alpha = seg.alpha * Math.min(1, remaining * 1.6);
+        ctx.strokeStyle = `rgba(6, 8, 11, ${alpha.toFixed(3)})`;
+        ctx.lineWidth = seg.width;
+        ctx.beginPath();
+        ctx.moveTo(seg.x1, seg.y1);
+        ctx.lineTo(seg.x2, seg.y2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    return {
+      update,
+      draw,
+      reset,
+      count: () => segments.length,
+      segments: () => segments
+    };
+  }
+
+  function createRenderer(canvas, config) {
+    const ctx = canvas.getContext('2d', { alpha: false });
+    const hudPanel = typeof document !== 'undefined' ? document.getElementById('hud') : null;
+    const controlsPanel = typeof document !== 'undefined' ? document.getElementById('controls') : null;
+    const compactMedia =
+      typeof window !== 'undefined' && window.matchMedia
+        ? window.matchMedia('(max-width: 860px), (pointer: coarse) and (max-width: 1366px)')
+        : null;
+    let dpr = 1;
+    let cssWidth = 0;
+    let cssHeight = 0;
+    let camera = {
+      scale: 1,
+      ox: 0,
+      oy: 0,
+      centerX: 0,
+      centerY: 0,
+      velX: 0,
+      velY: 0,
+      visibleW: 0,
+      visibleH: 0,
+      mode: 'fit',
+      targetCenterX: 0,
+      targetCenterY: 0,
+      targetScale: 1,
+      panning: false,
+      initialized: false,
+      recenter: 0,
+      runToken: -1,
+      rotation: 0,
+      viewX: 0,
+      viewY: 0,
+      viewW: 0,
+      viewH: 0,
+      padding: 0,
+      fitInsets: { top: 0, right: 0, bottom: 0, left: 0 },
+      track: null
+    };
+    let lastStats = { carsDrawn: 0, width: 0, height: 0, scale: 1 };
+    const skidMarks = createSkidMarks(config);
+    let skidClipTrack = null;
+    let skidClipPath = null;
+
+    function resize() {
+      dpr = Math.max(1, Math.min(2.5, window.devicePixelRatio || 1));
+      cssWidth = canvas.clientWidth || window.innerWidth;
+      cssHeight = canvas.clientHeight || window.innerHeight;
+      canvas.width = Math.max(1, Math.round(cssWidth * dpr));
+      canvas.height = Math.max(1, Math.round(cssHeight * dpr));
+    }
+
+    function fitPadding() {
+      const compact = compactMedia ? compactMedia.matches : cssWidth <= 860 || cssHeight <= 500;
+      const base = compact ? config.render.compactPadding : config.render.padding;
+      return Math.max(6, Math.min(base, Math.min(cssWidth, cssHeight) * 0.08));
+    }
+
+    function desktopFitInsets() {
+      if (!controlsPanel || !controlsPanel.getBoundingClientRect) {
+        return { top: 0, right: 0, bottom: 0, left: 0 };
+      }
+      const compact = compactMedia ? compactMedia.matches : cssWidth <= 860 || cssHeight <= 500;
+      if (compact || controlsPanel.offsetParent === null) {
+        return { top: 0, right: 0, bottom: 0, left: 0, _measured: false };
+      }
+      const rect = controlsPanel.getBoundingClientRect();
+      if (!(rect.width > 0) || !(rect.height > 0)) {
+        return { top: 0, right: 0, bottom: 0, left: 0, _measured: false };
+      }
+      const canvasRect = canvas.getBoundingClientRect();
+      const controlsTop = rect.top - canvasRect.top;
+      if (!(controlsTop > 0) || controlsTop >= cssHeight) {
+        return { top: 0, right: 0, bottom: 0, left: 0, _measured: false };
+      }
+      const gap =
+        config.render.fitDockGap != null ? Math.max(0, config.render.fitDockGap) : 8;
+      const padding = fitPadding();
+      const extraBottom = Math.max(0, cssHeight - (controlsTop - gap) - padding);
+      const maxExtra = Math.max(0, cssHeight - padding * 2 - 96);
+      const bottom = Math.min(extraBottom, maxExtra);
+      return {
+        top: 0,
+        right: 0,
+        bottom: Math.round(bottom * 1000) / 1000,
+        left: 0,
+        _measured: true
+      };
+    }
+
+    function fitTarget(track, bounds, rotation, padding, insets) {
+      const frame = viewGeometry.fitFrame(
+        bounds,
+        cssWidth,
+        cssHeight,
+        padding,
+        rotation,
+        insets
+      );
+      return { mode: 'fit', centerX: frame.centerX, centerY: frame.centerY, scale: frame.scale };
+    }
+
+    function followCenter(x, y, scale, bounds, rotation, padding) {
+      const center = viewGeometry.clampCenter(
+        x,
+        y,
+        bounds,
+        scale,
+        Math.max(1, cssWidth - padding * 2),
+        Math.max(1, cssHeight - padding * 2),
+        rotation
+      );
+      return {
+        mode: 'follow',
+        centerX: center.x,
+        centerY: center.y,
+        scale
+      };
+    }
+
+    function followTarget(track, state, layoutChanged, bounds, rotation, padding) {
+      const leaderIndex =
+        state.leaderIndex != null && state.leaderIndex >= 0
+          ? state.leaderIndex
+          : state.bestIndex;
+      const car = state.cars && leaderIndex >= 0 ? state.cars[leaderIndex] : null;
+      const span = track.cameraSpan || 700;
+      const baseScale = Math.min(cssWidth, cssHeight) / span;
+      const coverScale =
+        viewGeometry.coverScale(
+          bounds,
+          Math.max(1, cssWidth - padding * 2),
+          Math.max(1, cssHeight - padding * 2),
+          rotation
+        ) * 1.005;
+      const scale = Math.max(baseScale, coverScale);
+      const fraction =
+        config.render.cameraFollowLookAheadFraction != null
+          ? config.render.cameraFollowLookAheadFraction
+          : 0.16;
+      const maxLook = (Math.min(cssWidth, cssHeight) * fraction) / scale;
+
+      if (!car) {
+        if (!layoutChanged && camera.initialized && camera.mode === 'follow') {
+          return {
+            mode: 'follow',
+            centerX: camera.targetCenterX,
+            centerY: camera.targetCenterY,
+            scale: camera.targetScale
+          };
+        }
+        const look = Math.min(config.render.cameraLookAhead, maxLook);
+        return followCenter(
+          track.startX + Math.cos(track.startHeading) * look,
+          track.startY + Math.sin(track.startHeading) * look,
+          scale,
+          bounds,
+          rotation,
+          padding
+        );
+      }
+
+      const look = Math.min(
+        config.render.cameraLookAhead * 0.55 + car.speed * 0.28,
+        maxLook
+      );
+      return followCenter(
+        car.x + Math.cos(car.heading) * look,
+        car.y + Math.sin(car.heading) * look,
+        scale,
+        bounds,
+        rotation,
+        padding
+      );
+    }
+
+    function updateCameraTransform() {
+      const viewCx = camera.viewX + camera.viewW / 2;
+      const viewCy = camera.viewY + camera.viewH / 2;
+      camera.ox = viewCx - camera.centerX * camera.scale;
+      camera.oy = viewCy - camera.centerY * camera.scale;
+      const quarterTurn = Math.abs(Math.abs(camera.rotation) - Math.PI / 2) < 0.01;
+      if (quarterTurn) {
+        camera.visibleW = camera.viewH / camera.scale;
+        camera.visibleH = camera.viewW / camera.scale;
+      } else {
+        camera.visibleW = camera.viewW / camera.scale;
+        camera.visibleH = camera.viewH / camera.scale;
+      }
+    }
+
+    function smoothDampAxis(current, target, velocity, smoothTime, maxSpeed, dt) {
+      const time = Math.max(0.0001, smoothTime);
+      const omega = 2 / time;
+      const x = omega * dt;
+      const decay = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+      const maxChange = maxSpeed * time;
+      const change = clamp(current - target, -maxChange, maxChange);
+      const clampedTarget = current - change;
+      const temp = (velocity + omega * change) * dt;
+      let nextVelocity = (velocity - omega * temp) * decay;
+      let output = clampedTarget + (change + temp) * decay;
+      if ((target - current > 0) === output > target) {
+        output = target;
+        nextVelocity = (output - target) / dt;
+      }
+      return { value: output, velocity: nextVelocity };
+    }
+
+    function setCamera(track, state) {
+      const mode = state.cameraMode || track.camera || 'fit';
+      const bounds = viewGeometry.visualBounds(track, config.render.trackEdgeWidth);
+      const padding = fitPadding();
+      const rotation = viewGeometry.chooseRotation(
+        bounds,
+        cssWidth,
+        cssHeight,
+        padding,
+        track.startHeading,
+        camera.rotation,
+        camera.track === track
+      );
+      const measuredInsets =
+        mode === 'fit' ? desktopFitInsets() : { top: 0, right: 0, bottom: 0, left: 0 };
+      const insets = measuredInsets;
+      const previousInsets = camera.fitInsets || { top: 0, right: 0, bottom: 0, left: 0 };
+      const insetsChanged =
+        mode === 'fit' &&
+        camera.mode === 'fit' &&
+        (Math.abs((previousInsets.bottom || 0) - insets.bottom) > 0.01 ||
+          Math.abs((previousInsets.top || 0) - insets.top) > 0.01 ||
+          Math.abs((previousInsets.left || 0) - insets.left) > 0.01 ||
+          Math.abs((previousInsets.right || 0) - insets.right) > 0.01);
+      const layoutChanged =
+        camera.track !== track ||
+        Math.abs(camera.viewW - cssWidth) > 0.01 ||
+        Math.abs(camera.viewH - cssHeight) > 0.01 ||
+        Math.abs(camera.rotation - rotation) > 0.0001 ||
+        insetsChanged;
+      camera.track = track;
+      camera.viewX = 0;
+      camera.viewY = 0;
+      camera.viewW = cssWidth;
+      camera.viewH = cssHeight;
+      camera.padding = padding;
+      camera.rotation = rotation;
+      if (mode === 'fit') {
+        camera.fitInsets = {
+          top: insets.top,
+          right: insets.right,
+          bottom: insets.bottom,
+          left: insets.left
+        };
+      }
+      const target =
+        mode === 'fit'
+          ? fitTarget(track, bounds, rotation, padding, camera.fitInsets)
+          : followTarget(track, state, layoutChanged, bounds, rotation, padding);
+
+      if (state.runToken != null && state.runToken !== camera.runToken) {
+        camera.runToken = state.runToken;
+        if (camera.initialized && mode === 'follow') {
+          camera.recenter = config.render.cameraResetSeconds;
+        }
+      }
+
+      const snap = !!state.snapCamera || !camera.initialized || layoutChanged;
+      const dt = clamp(Math.max(state.dtSim || 0, state.dtReal || 0), 0, 0.5);
+      if (snap) {
+        camera.centerX = target.centerX;
+        camera.centerY = target.centerY;
+        camera.scale = target.scale;
+        camera.velX = 0;
+        camera.velY = 0;
+        camera.recenter = 0;
+      } else if (dt > 0) {
+        const recentering = camera.recenter > 0 && mode === 'follow';
+        let smoothTime;
+        if (recentering) {
+          smoothTime = config.render.cameraResetSmoothTime;
+        } else {
+          const follow =
+            state.cameraFollow != null ? state.cameraFollow : config.render.cameraFollowDefault;
+          smoothTime =
+            config.render.cameraFollowSmoothSlow +
+            (config.render.cameraFollowSmoothFast - config.render.cameraFollowSmoothSlow) * follow;
+        }
+        const maxSpeed = recentering
+          ? config.render.cameraResetMaxSpeed
+          : config.render.cameraMaxSpeed;
+
+        const sx = smoothDampAxis(camera.centerX, target.centerX, camera.velX, smoothTime, maxSpeed, dt);
+        camera.centerX = sx.value;
+        camera.velX = sx.velocity;
+        const sy = smoothDampAxis(camera.centerY, target.centerY, camera.velY, smoothTime, maxSpeed, dt);
+        camera.centerY = sy.value;
+        camera.velY = sy.velocity;
+
+        const zoomBlend = 1 - Math.exp(-config.render.cameraZoomRate * dt);
+        camera.scale += (target.scale - camera.scale) * zoomBlend;
+      }
+
+      if (mode === 'follow') {
+        const clamped = viewGeometry.clampCenter(
+          camera.centerX,
+          camera.centerY,
+          bounds,
+          camera.scale,
+          Math.max(1, camera.viewW - padding * 2),
+          Math.max(1, camera.viewH - padding * 2),
+          camera.rotation
+        );
+        if (Math.abs(clamped.x - camera.centerX) > 1e-9) {
+          camera.centerX = clamped.x;
+          camera.velX = 0;
+        }
+        if (Math.abs(clamped.y - camera.centerY) > 1e-9) {
+          camera.centerY = clamped.y;
+          camera.velY = 0;
+        }
+      }
+
+      if (camera.recenter > 0 && dt > 0) camera.recenter = Math.max(0, camera.recenter - dt);
+
+      camera.mode = target.mode;
+      camera.targetCenterX = target.centerX;
+      camera.targetCenterY = target.centerY;
+      camera.targetScale = target.scale;
+      const distanceToTarget = Math.hypot(
+        camera.centerX - target.centerX,
+        camera.centerY - target.centerY
+      );
+      camera.panning =
+        distanceToTarget * camera.scale > 1 ||
+        Math.abs(camera.scale - target.scale) > camera.scale * 0.002;
+      if (camera.recenter > 0 && distanceToTarget * camera.scale < 1) camera.recenter = 0;
+
+      updateCameraTransform();
+      camera.initialized = true;
+    }
+
+    function resetCamera() {
+      camera.initialized = false;
+      camera.panning = false;
+      camera.velX = 0;
+      camera.velY = 0;
+      camera.recenter = 0;
+    }
+
+    function worldPath(loop) {
+      const path = new Path2D();
+      path.moveTo(loop[0][0], loop[0][1]);
+      for (let i = 1; i < loop.length; i++) path.lineTo(loop[i][0], loop[i][1]);
+      path.closePath();
+      return path;
+    }
+
+    function strokeLoop(loop, width, color) {
+      ctx.beginPath();
+      ctx.moveTo(loop[0][0], loop[0][1]);
+      for (let i = 1; i < loop.length; i++) ctx.lineTo(loop[i][0], loop[i][1]);
+      ctx.closePath();
+      ctx.lineWidth = width;
+      ctx.strokeStyle = color;
+      ctx.stroke();
+    }
+
+    function drawBackground() {
+      const g = ctx.createLinearGradient(0, 0, cssWidth, cssHeight);
+      g.addColorStop(0, COLORS.bg0);
+      g.addColorStop(1, COLORS.bg1);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, cssWidth, cssHeight);
+    }
+
+    function drawTrack(track) {
+      const outer = worldPath(track.outerLoop);
+      ctx.fillStyle = COLORS.asphalt;
+      ctx.fill(outer);
+
+      ctx.fillStyle = COLORS.grass;
+      ctx.fill(worldPath(track.innerLoop));
+
+      ctx.save();
+      ctx.setLineDash([14, 16]);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = COLORS.centerline;
+      ctx.beginPath();
+      ctx.moveTo(track.cx[0], track.cy[0]);
+      for (let i = 1; i < track.count; i++) ctx.lineTo(track.cx[i], track.cy[i]);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.restore();
+
+      const edgeWidth = config.render.trackEdgeWidth || 8;
+      strokeLoop(track.wallLoops[0], edgeWidth, COLORS.curbLight);
+      strokeLoop(track.wallLoops[1], edgeWidth, COLORS.curbLight);
+      ctx.save();
+      ctx.setLineDash([16, 16]);
+      ctx.lineWidth = edgeWidth;
+      ctx.strokeStyle = COLORS.curbDark;
+      for (const loop of track.wallLoops) {
+        ctx.beginPath();
+        ctx.moveTo(loop[0][0], loop[0][1]);
+        for (let i = 1; i < loop.length; i++) ctx.lineTo(loop[i][0], loop[i][1]);
+        ctx.closePath();
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      drawStartLine(track);
+      drawBales(track);
+    }
+
+    function drawStartLine(track) {
+      const i = track.startIndex;
+      const px = track.cx[i];
+      const py = track.cy[i];
+      const nx = track.normalX[i];
+      const ny = track.normalY[i];
+      const tx = track.tangentX[i];
+      const ty = track.tangentY[i];
+      const half = track.halfWidths ? track.halfWidths[i] : track.halfWidth;
+      const blocks = 10;
+      const blockLen = 7;
+      const blockWidth = (half * 2) / blocks;
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(Math.atan2(ty, tx));
+      for (let b = 0; b < blocks; b++) {
+        const offset = -half + blockWidth * (b + 0.5);
+        ctx.fillStyle = b % 2 === 0 ? '#e9eef5' : '#151b22';
+        ctx.fillRect(-blockLen / 2, offset - blockWidth / 2, blockLen, blockWidth);
+      }
+      ctx.restore();
+    }
+
+    function roundedRectPath(x, y, w, h, radius) {
+      const r = Math.min(radius, w / 2, h / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + w - r, y);
+      ctx.arcTo(x + w, y, x + w, y + r, r);
+      ctx.lineTo(x + w, y + h - r);
+      ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+      ctx.lineTo(x + r, y + h);
+      ctx.arcTo(x, y + h, x, y + h - r, r);
+      ctx.lineTo(x, y + r);
+      ctx.arcTo(x, y, x + r, y, r);
+      ctx.closePath();
+    }
+
+    function drawBales(track) {
+      if (!track.bales || !track.bales.length) return;
+      for (const bale of track.bales) {
+        ctx.save();
+        ctx.translate(bale.x, bale.y);
+        ctx.rotate(bale.angle);
+        const x = -bale.length / 2;
+        const y = -bale.width / 2;
+
+        roundedRectPath(x + 3, y + 3, bale.length, bale.width, 3);
+        ctx.fillStyle = COLORS.baleShadow;
+        ctx.fill();
+
+        roundedRectPath(x, y, bale.length, bale.width, 3);
+        ctx.fillStyle = COLORS.bale;
+        ctx.fill();
+        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = COLORS.baleEdge;
+        ctx.stroke();
+
+        ctx.strokeStyle = COLORS.baleBand;
+        ctx.lineWidth = 1.2;
+        for (const fraction of [-1 / 6, 1 / 6]) {
+          const bandX = bale.length * fraction;
+          ctx.beginPath();
+          ctx.moveTo(bandX, -bale.width / 2 + 1);
+          ctx.lineTo(bandX, bale.width / 2 - 1);
+          ctx.stroke();
+        }
+
+        ctx.strokeStyle = 'rgba(125, 100, 40, 0.55)';
+        ctx.lineWidth = 0.8;
+        for (let i = -2; i <= 2; i++) {
+          const lineY = i * (bale.width / 6);
+          ctx.beginPath();
+          ctx.moveTo(-bale.length / 2 + 2, lineY);
+          ctx.lineTo(bale.length / 2 - 2, lineY + 1.5);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
+    function drawCar(car, isBest, index) {
+      const s = 1;
+      ctx.save();
+      ctx.translate(car.x, car.y);
+      ctx.rotate(car.heading);
+
+      const len = config.car.length;
+      const wid = config.car.width;
+      const frontAxle = config.car.wheelBase * 0.4;
+      const tireLength = Math.max(5, len * 0.28);
+      const tireWidth = Math.max(2.5, wid * 0.22);
+
+      const hue = (index * 47) % 360;
+      ctx.fillStyle = car.alive ? `hsla(${hue}, 38%, 62%, 0.7)` : 'rgba(90, 100, 110, 0.35)';
+      if (isBest) {
+        ctx.shadowColor = 'rgba(255, 211, 77, 0.75)';
+        ctx.shadowBlur = 14;
+      }
+
+      ctx.fillRect((-len / 2) * s, (-wid / 2) * s, len * s, wid * s);
+
+      if (isBest) {
+        ctx.strokeStyle = 'rgba(22, 28, 34, 0.9)';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect((-len / 2) * s, (-wid / 2) * s, len * s, wid * s);
+      }
+
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = car.alive ? '#10161d' : 'rgba(58, 66, 75, 0.5)';
+      const tireY = Math.max(0, wid / 2 - tireWidth / 2 - 1.2) * s;
+      for (const side of [-1, 1]) {
+        ctx.save();
+        ctx.translate(frontAxle * s, side * tireY);
+        ctx.rotate(car.steer || 0);
+        ctx.fillRect((-tireLength / 2) * s, (-tireWidth / 2) * s, tireLength * s, tireWidth * s);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    function drawSensors(car, track) {
+      if (!car.sensorAngles || !car.sensors) return;
+      const range = config.sensors.range;
+      ctx.save();
+      ctx.translate(car.x, car.y);
+      for (let i = 0; i < car.sensorAngles.length; i++) {
+        if (Racer.nn && Racer.nn.rayEnabled && !Racer.nn.rayEnabled(config, i)) continue;
+        const a = car.heading + car.sensorAngles[i];
+        const d = car.sensors[i];
+        const hit = d < range - 0.5;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(a) * d, Math.sin(a) * d);
+        ctx.strokeStyle = hit ? 'rgba(86, 214, 168, 0.5)' : 'rgba(86, 214, 168, 0.16)';
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
+        if (hit) {
+          ctx.beginPath();
+          ctx.arc(Math.cos(a) * d, Math.sin(a) * d, 2.4, 0, TAU);
+          ctx.fillStyle = 'rgba(86, 214, 168, 0.85)';
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+
+    function drawHud(state) {
+      const parts = [];
+      if (state.gen != null) parts.push(`GEN ${state.gen + 1}`);
+      if (state.alive != null) parts.push(`ALIVE ${state.alive}`);
+      if (state.bestLaps) parts.push(`LAPS ${state.bestLaps}`);
+      if (state.bestFitness != null) parts.push(`BEST ${Math.round(state.bestFitness)}px`);
+      if (state.simTime != null) parts.push(`${state.simTime.toFixed(1)}s`);
+      ctx.save();
+      ctx.font = '600 13px "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'top';
+      ctx.fillStyle = COLORS.hud;
+      ctx.fillText(parts.join('   ·   '), cssWidth - 18, 18);
+      if (state.everBest != null) {
+        ctx.fillStyle = COLORS.hudMuted;
+        ctx.fillText(`BEST EVER ${Math.round(state.everBest)}px`, cssWidth - 18, 38);
+      }
+      ctx.restore();
+    }
+
+    function draw(state) {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      drawBackground();
+
+      const track = state && state.track;
+      let carsDrawn = 0;
+
+      if (track) {
+        setCamera(track, state);
+        ctx.save();
+        ctx.translate(camera.viewX + camera.viewW / 2, camera.viewY + camera.viewH / 2);
+        ctx.rotate(camera.rotation);
+        ctx.scale(camera.scale, camera.scale);
+        ctx.translate(-camera.centerX, -camera.centerY);
+        drawTrack(track);
+        skidMarks.update(state);
+        if (skidMarks.count()) {
+          if (skidClipTrack !== track) {
+            const clip = new Path2D();
+            const outer = worldPath(track.outerLoop);
+            const inner = worldPath(track.innerLoop);
+            clip.addPath(outer);
+            clip.addPath(inner);
+            skidClipTrack = track;
+            skidClipPath = clip;
+          }
+          ctx.save();
+          ctx.clip(skidClipPath, 'evenodd');
+          skidMarks.draw(ctx);
+          ctx.restore();
+        }
+
+        if (state.cars) {
+          const leaderIndex =
+            state.leaderIndex != null && state.leaderIndex >= 0
+              ? state.leaderIndex
+              : state.bestIndex != null
+                ? state.bestIndex
+                : -1;
+          if (leaderIndex >= 0 && state.cars[leaderIndex]) {
+            drawSensors(state.cars[leaderIndex], track);
+          }
+          for (let i = 0; i < state.cars.length; i++) {
+            const car = state.cars[i];
+            if (!car || car.hidden) continue;
+            drawCar(car, i === leaderIndex, i);
+            carsDrawn++;
+          }
+        }
+        ctx.restore();
+      } else {
+        ctx.fillStyle = COLORS.hud;
+        ctx.font = '600 20px "Segoe UI", system-ui, sans-serif';
+        ctx.fillText('RACER', 32, 46);
+        ctx.fillStyle = COLORS.hudMuted;
+        ctx.font = '14px "Segoe UI", system-ui, sans-serif';
+        ctx.fillText('building track…', 32, 70);
+      }
+
+      if (!hudPanel || hudPanel.offsetParent === null) drawHud(state || {});
+      const framing = track
+        ? viewGeometry.projectBounds(
+            viewGeometry.visualBounds(track, config.render.trackEdgeWidth),
+            camera
+          )
+        : null;
+      lastStats = {
+        carsDrawn,
+        skidSegments: skidMarks.count(),
+        width: cssWidth,
+        height: cssHeight,
+        scale: camera.scale,
+        framing,
+        camera: {
+          mode: camera.mode,
+          centerX: camera.centerX,
+          centerY: camera.centerY,
+          scale: camera.scale,
+          visibleW: camera.visibleW,
+          visibleH: camera.visibleH,
+          targetCenterX: camera.targetCenterX,
+          targetCenterY: camera.targetCenterY,
+          targetScale: camera.targetScale,
+          velX: camera.velX,
+          velY: camera.velY,
+          recenter: camera.recenter,
+          panning: camera.panning,
+          rotation: camera.rotation,
+          viewX: camera.viewX,
+          viewY: camera.viewY,
+          viewW: camera.viewW,
+          viewH: camera.viewH,
+          padding: camera.padding,
+          insets: {
+            top: camera.fitInsets.top,
+            right: camera.fitInsets.right,
+            bottom: camera.fitInsets.bottom,
+            left: camera.fitInsets.left
+          }
+        }
+      };
+      return lastStats;
+    }
+
+    resize();
+    window.addEventListener('resize', resize);
+
+    return {
+      draw,
+      resize,
+      resetCamera,
+      project(x, y) {
+        return viewGeometry.projectPoint(x, y, camera);
+      },
+      get stats() {
+        return lastStats;
+      },
+      get camera() {
+        return camera;
+      }
+    };
+  }
+
+  Racer.viewGeometry = viewGeometry;
+  Racer.createSkidMarks = createSkidMarks;
+  Racer.createRenderer = createRenderer;
+})(typeof globalThis !== 'undefined' ? (globalThis.Racer = globalThis.Racer || {}) : this);
+</script>
+<script>
+/* ---- race-ui.js ---- */
+(function (Racer) {
+  'use strict';
+
+  const params = new URLSearchParams(window.location.search);
+  const config = Racer.config;
+  const root = document.documentElement;
+  const canvas = document.getElementById('stage');
+  const trackSelect = document.getElementById('selTrack');
+  const speedNode = document.getElementById('hudSpeed');
+  const lapNode = document.getElementById('hudLap');
+  const lapPctNode = document.getElementById('hudLapPct');
+  const timeNode = document.getElementById('hudTime');
+  const statusNode = document.getElementById('raceStatus');
+  const restartBtn = document.getElementById('btnRaceRestart');
+  const pauseBtn = document.getElementById('btnRacePause');
+
+  const initialTrackDef =
+    Racer.getTrackDef(params.get('track')) ||
+    Racer.getTrackDef(config.track.defaultId) ||
+    Racer.trackDefs[0];
+  const renderer = Racer.createRenderer(canvas, config);
+  const track = Racer.buildTrack(initialTrackDef);
+  const harness = Racer.createHarness({
+    config,
+    track,
+    renderer,
+    cameraMode: 'follow'
+  });
+
+  Racer.track = track;
+  Racer.renderer = renderer;
+  Racer.harness = harness;
+
+  const held = { left: false, right: false, gas: false, brake: false };
+  let paused = false;
+  let accumulator = 0;
+  let lastTime = performance.now();
+  let lastHud = 0;
+  let syncedHeight = 0;
+  let syncedTop = 0;
+  let viewportFrame = 0;
+
+  const KEY_ACTIONS = {
+    ArrowLeft: 'left',
+    KeyA: 'left',
+    ArrowRight: 'right',
+    KeyD: 'right',
+    ArrowUp: 'gas',
+    KeyW: 'gas',
+    ArrowDown: 'brake',
+    KeyS: 'brake'
+  };
+
+  const touchBindings = [
+    ['btnLeft', 'left'],
+    ['btnRight', 'right'],
+    ['btnGas', 'gas'],
+    ['btnBrake', 'brake']
+  ];
+
+  function syncInput() {
+    harness.setInput({
+      steer: (held.right ? 1 : 0) - (held.left ? 1 : 0),
+      throttle: held.gas ? 1 : 0,
+      brake: held.brake ? 1 : 0
+    });
+  }
+
+  function clearHeld() {
+    for (const key of Object.keys(held)) held[key] = false;
+    for (const [id] of touchBindings) {
+      const node = document.getElementById(id);
+      if (node) node.classList.remove('active');
+    }
+    syncInput();
+  }
+
+  function setPaused(value) {
+    paused = !!value;
+    pauseBtn.textContent = paused ? 'Resume' : 'Pause';
+    if (paused) accumulator = 0;
+  }
+
+  function restart() {
+    clearHeld();
+    setPaused(false);
+    harness.startManual();
+    harness.setCameraMode('follow');
+    renderer.resetCamera();
+    accumulator = 0;
+    harness.render({ snapCamera: true, dtSim: 0, dtReal: 0 });
+    updateHud();
+  }
+
+  function selectTrack(id) {
+    if (!id || id === harness.state.track.id) return;
+    harness.setTrackById(id);
+    Racer.track = harness.state.track;
+    trackSelect.value = id;
+    restart();
+  }
+
+  function updateHud() {
+    const st = harness.state;
+    const car = st.cars[0];
+    const trackNow = st.track;
+    const total = trackNow ? trackNow.totalLength : 1;
+    const speed = car ? Math.round(car.speed) : 0;
+    speedNode.textContent = String(speed);
+    const progress = car ? ((car.progress % total) + total) % total : 0;
+    lapNode.textContent = String(car ? (car.laps || 0) + 1 : 1);
+    lapPctNode.textContent = `${Math.floor((progress / total) * 100)}%`;
+    timeNode.textContent = st.simTime.toFixed(1);
+
+    let text = 'Arrow keys or touch controls to drive';
+    let crashed = false;
+    if (!car) {
+      text = 'Ready';
+    } else if (!car.alive) {
+      crashed = true;
+      const reason = car.reason === 'wall' || car.reason === 'bale' ? 'Hit the barrier' : 'Car stopped';
+      text = `${reason} — press R or tap Restart`;
+    } else if (paused) {
+      text = 'Paused';
+    }
+    statusNode.textContent = text;
+    statusNode.classList.toggle('crashed', crashed);
+  }
+
+  function bindTouch(id, action) {
+    const node = document.getElementById(id);
+    const pointers = new Set();
+    const press = (event) => {
+      event.preventDefault();
+      pointers.add(event.pointerId);
+      try {
+        node.setPointerCapture(event.pointerId);
+      } catch (error) {
+        // Synthetic events and older browsers may not support capture.
+      }
+      held[action] = true;
+      node.classList.add('active');
+    };
+    const release = (event) => {
+      pointers.delete(event.pointerId);
+      if (pointers.size > 0) return;
+      held[action] = false;
+      node.classList.remove('active');
+    };
+    node.addEventListener('pointerdown', press);
+    node.addEventListener('pointerup', release);
+    node.addEventListener('pointercancel', release);
+    node.addEventListener('lostpointercapture', release);
+    node.addEventListener('contextmenu', (event) => event.preventDefault());
+  }
+
+  for (const [id, action] of touchBindings) bindTouch(id, action);
+
+  restartBtn.addEventListener('click', restart);
+  pauseBtn.addEventListener('click', () => setPaused(!paused));
+  trackSelect.addEventListener('change', (event) => selectTrack(event.target.value));
+
+  window.addEventListener('keydown', (event) => {
+    const typing =
+      event.target && /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName);
+    if (event.code === 'KeyR' && !typing) {
+      event.preventDefault();
+      restart();
+      return;
+    }
+    if (event.code === 'Space' && !typing) {
+      event.preventDefault();
+      setPaused(!paused);
+      return;
+    }
+    const action = KEY_ACTIONS[event.code];
+    if (!action || typing) return;
+    event.preventDefault();
+    held[action] = true;
+    syncInput();
+  });
+
+  window.addEventListener('keyup', (event) => {
+    const action = KEY_ACTIONS[event.code];
+    if (!action) return;
+    event.preventDefault();
+    held[action] = false;
+    syncInput();
+  });
+
+  window.addEventListener('blur', clearHeld);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) clearHeld();
+  });
+
+  function syncViewportMetrics() {
+    const viewport = window.visualViewport;
+    const height = Math.max(
+      1,
+      viewport && viewport.height > 0 ? viewport.height : window.innerHeight
+    );
+    const top = Math.max(0, viewport && viewport.offsetTop ? viewport.offsetTop : 0);
+    if (Math.abs(height - syncedHeight) < 0.1 && Math.abs(top - syncedTop) < 0.1) {
+      return false;
+    }
+    syncedHeight = height;
+    syncedTop = top;
+    root.style.setProperty('--app-height', `${height}px`);
+    root.style.setProperty('--app-top', `${top}px`);
+    return true;
+  }
+
+  function handleResize() {
+    syncViewportMetrics();
+    renderer.resize();
+    harness.render({ snapCamera: true });
+  }
+
+  function scheduleViewportSync() {
+    if (viewportFrame) return;
+    viewportFrame = window.requestAnimationFrame(() => {
+      viewportFrame = 0;
+      handleResize();
+    });
+  }
+
+  if (window.ResizeObserver) {
+    new ResizeObserver(handleResize).observe(canvas);
+  }
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', scheduleViewportSync);
+    window.visualViewport.addEventListener('scroll', scheduleViewportSync);
+  }
+  window.addEventListener('resize', scheduleViewportSync);
+  window.addEventListener('orientationchange', scheduleViewportSync);
+
+  for (const option of harness.getTracks()) {
+    const node = document.createElement('option');
+    node.value = option.id;
+    node.textContent = option.name;
+    trackSelect.appendChild(node);
+  }
+  trackSelect.value = harness.state.track.id;
+
+  syncViewportMetrics();
+  renderer.resize();
+  restart();
+
+  Racer.ready = true;
+  Racer.race = {
+    restart,
+    selectTrack,
+    setPaused,
+    get held() {
+      return Object.assign({}, held);
+    },
+    get paused() {
+      return paused;
+    }
+  };
+
+  function frame(now) {
+    const elapsed = Math.min(0.1, (now - lastTime) / 1000);
+    lastTime = now;
+    syncInput();
+
+    let steps = 0;
+    if (!paused) {
+      accumulator += elapsed;
+      const dt = config.sim.dt;
+      while (accumulator >= dt && steps < 6) {
+        harness.tick(1);
+        accumulator -= dt;
+        steps++;
+      }
+      if (accumulator > dt * 4) accumulator = dt * 4;
+    }
+
+    harness.render({ dtSim: steps * config.sim.dt, dtReal: elapsed });
+    if (now - lastHud > 80) {
+      lastHud = now;
+      updateHud();
+    }
+    requestAnimationFrame(frame);
+  }
+
+  requestAnimationFrame(frame);
+})(typeof globalThis !== 'undefined' ? (globalThis.Racer = globalThis.Racer || {}) : this);
+</script>
+</body>
+</html>
