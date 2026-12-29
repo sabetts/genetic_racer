@@ -72,7 +72,7 @@ writeHtml(
   'index.template.html',
   styleTag,
   scriptTags,
-  path.join(DIST, dev ? 'dev.html' : 'racer.html'),
+  path.join(DIST, dev ? 'dev.html' : 'index.html'),
   scriptFiles.length
 );
 
@@ -81,6 +81,6 @@ writeHtml(
   'race.template.html',
   `<style>\n${raceCss.trim()}\n</style>`,
   inlineScripts(raceScripts),
-  path.join(DIST, 'race.html'),
+  path.join(DIST, 'human.html'),
   raceScripts.length
 );

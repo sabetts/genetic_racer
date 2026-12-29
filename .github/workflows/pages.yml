@@ -24,7 +24,7 @@ jobs:
           node-version: 20
       - uses: actions/configure-pages@v5
       - run: node build.js
-      - run: mkdir -p _site && cp dist/racer.html _site/index.html && cp dist/race.html _site/race.html
+      - run: mkdir -p _site && cp dist/index.html _site/index.html && cp dist/human.html _site/human.html
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

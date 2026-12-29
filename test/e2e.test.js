@@ -1149,7 +1149,7 @@ test('run duration shows the track default and resets on track switch', { timeou
 });
 
 test('single-file build loads from file:// with no external assets', { timeout: 120000 }, async () => {
-  const fileUrl = pathToFileURL(path.join(__dirname, '..', 'dist', 'racer.html')).href + '?mode=headless&brain=1';
+  const fileUrl = pathToFileURL(path.join(__dirname, '..', 'dist', 'index.html')).href + '?mode=headless&brain=1';
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const errors = [];
   const failures = [];
@@ -2298,7 +2298,7 @@ test('switching between compact and desktop layouts resets panels and reflows th
 });
 
 test('free-drive race page drives with arrow keys and supports restart, tracks, and pause', { timeout: 120000 }, async () => {
-  const fileUrl = pathToFileURL(path.join(__dirname, '..', 'dist', 'race.html')).href + '?track=circuit&grip=0.3';
+  const fileUrl = pathToFileURL(path.join(__dirname, '..', 'dist', 'human.html')).href + '?track=circuit&grip=0.3';
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const errors = [];
   const failures = [];
@@ -2458,7 +2458,7 @@ test('free-drive race page supports touch controls on mobile', { timeout: 120000
     if (message.type() === 'error') errors.push(message.text());
   });
 
-  await page.goto(`${baseUrl}/dist/race.html?track=circuit`, { waitUntil: 'load' });
+  await page.goto(`${baseUrl}/dist/human.html?track=circuit`, { waitUntil: 'load' });
   await page.waitForFunction(() => window.Racer && window.Racer.ready);
 
   const layout = await page.evaluate(() => {

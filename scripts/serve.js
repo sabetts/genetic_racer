@@ -29,7 +29,7 @@ function startServer(options = {}) {
         res.end('bad request');
         return;
       }
-      if (urlPath === '/') urlPath = '/dist/racer.html';
+      if (urlPath === '/') urlPath = '/dist/index.html';
       if (urlPath === '/favicon.ico') {
         res.writeHead(204);
         res.end();
