@@ -2298,7 +2298,7 @@ test('switching between compact and desktop layouts resets panels and reflows th
 });
 
 test('free-drive race page drives with arrow keys and supports restart, tracks, and pause', { timeout: 120000 }, async () => {
-  const fileUrl = pathToFileURL(path.join(__dirname, '..', 'dist', 'race.html')).href + '?track=circuit';
+  const fileUrl = pathToFileURL(path.join(__dirname, '..', 'dist', 'race.html')).href + '?track=circuit&grip=0.3';
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const errors = [];
   const failures = [];
@@ -2319,11 +2319,15 @@ test('free-drive race page drives with arrow keys and supports restart, tracks, 
     stylesheets: document.querySelectorAll('link[rel="stylesheet"]').length,
     inlineScripts: document.querySelectorAll('script:not([src])').length,
     touchDisplay: getComputedStyle(document.querySelector('.touch-controls')).display,
-    start: { x: Racer.track.startX, y: Racer.track.startY }
+    start: { x: Racer.track.startX, y: Racer.track.startY },
+    grip: Racer.config.car.surfaceGrip,
+    gripLabel: document.getElementById('gripValue').textContent
   }));
   assert.equal(state.mode, 'manual');
   assert.equal(state.trackId, 'circuit');
   assert.equal(state.cars, 1);
+  assert.equal(state.grip, 0.3);
+  assert.equal(state.gripLabel, '0.30');
   assert.equal(state.scripts, 0);
   assert.equal(state.stylesheets, 0);
   assert.ok(state.inlineScripts > 0);
@@ -2420,6 +2424,19 @@ test('free-drive race page drives with arrow keys and supports restart, tracks, 
   const resumed = await page.evaluate(() => Racer.harness.state.simTime);
   assert.ok(resumed > pausedStill.time + 0.05, 'simulation should resume');
 
+  await page.$eval('#selGrip', (node) => {
+    node.value = '0.8';
+    node.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const grip = await page.evaluate(() => ({
+    config: Racer.config.car.surfaceGrip,
+    race: Racer.race.grip,
+    label: document.getElementById('gripValue').textContent
+  }));
+  assert.equal(grip.config, 0.8);
+  assert.equal(grip.race, 0.8);
+  assert.equal(grip.label, '0.80');
+
   await page.screenshot({ path: path.join(ARTIFACTS, 'e2e-race-desktop.png') });
   assert.deepEqual(failures, []);
   assert.deepEqual(errors, []);
@@ -2457,12 +2474,15 @@ test('free-drive race page supports touch controls on mobile', { timeout: 120000
       hud: rect('hud'),
       stage: rect('stage'),
       controls: rect('controls'),
+      grip: rect('selGrip'),
       touchDisplay: getComputedStyle(document.querySelector('.touch-controls')).display,
       buttons: ['btnLeft', 'btnRight', 'btnBrake', 'btnGas'].map(button),
       viewport: { width: window.innerWidth, height: window.innerHeight }
     };
   });
   assert.notEqual(layout.touchDisplay, 'none');
+  assert.ok(layout.grip.width >= 40, `grip slider width ${layout.grip.width}`);
+  assert.ok(layout.grip.right <= layout.viewport.width + 1, 'grip control should fit on screen');
   assert.ok(layout.stage.y >= layout.hud.bottom - 1, 'stage should start below the HUD');
   assert.ok(layout.stage.bottom <= layout.controls.y + 1, 'stage should end above the controls');
   assert.ok(layout.stage.height > 300, `stage height ${layout.stage.height}`);

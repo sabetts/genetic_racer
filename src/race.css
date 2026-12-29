@@ -172,6 +172,34 @@ select.select {
   white-space: nowrap;
 }
 
+.grip-control {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.grip-label {
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.grip-control input {
+  width: 110px;
+  min-width: 60px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.grip-value {
+  min-width: 30px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
 .touch-controls {
   display: none;
 }
@@ -284,6 +312,10 @@ select.select {
     margin-left: auto;
   }
 
+  .grip-control input {
+    width: clamp(70px, 20vw, 110px);
+  }
+
   .race-hint {
     display: none;
   }
@@ -334,5 +366,13 @@ select.select {
   .race-actions button {
     min-height: 38px;
     padding: 4px 10px;
+  }
+
+  .grip-control input {
+    width: 70px;
+  }
+
+  .grip-value {
+    display: none;
   }
 }

@@ -13,6 +13,9 @@
   const statusNode = document.getElementById('raceStatus');
   const restartBtn = document.getElementById('btnRaceRestart');
   const pauseBtn = document.getElementById('btnRacePause');
+  const gripInput = document.getElementById('selGrip');
+  const gripValue = document.getElementById('gripValue');
+  const gripRange = (Racer.tuning && Racer.tuning.ranges.surfaceGrip) || [0.15, 1.5];
 
   const initialTrackDef =
     Racer.getTrackDef(params.get('track')) ||
@@ -234,6 +237,24 @@
   window.addEventListener('resize', scheduleViewportSync);
   window.addEventListener('orientationchange', scheduleViewportSync);
 
+  function setGrip(value) {
+    const raw = Number(value);
+    const next = Racer.math.clamp(
+      Number.isFinite(raw) ? raw : config.car.surfaceGrip,
+      gripRange[0],
+      gripRange[1]
+    );
+    config.car.surfaceGrip = next;
+    gripInput.min = String(gripRange[0]);
+    gripInput.max = String(gripRange[1]);
+    gripInput.value = String(next);
+    gripValue.textContent = next.toFixed(2);
+  }
+
+  const queryGrip = params.get('grip');
+  gripInput.addEventListener('input', (event) => setGrip(event.target.value));
+  setGrip(queryGrip != null && queryGrip !== '' ? queryGrip : config.car.surfaceGrip);
+
   for (const option of harness.getTracks()) {
     const node = document.createElement('option');
     node.value = option.id;
@@ -251,11 +272,15 @@
     restart,
     selectTrack,
     setPaused,
+    setGrip,
     get held() {
       return Object.assign({}, held);
     },
     get paused() {
       return paused;
+    },
+    get grip() {
+      return config.car.surfaceGrip;
     }
   };
 

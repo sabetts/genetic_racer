@@ -29,6 +29,11 @@
       <button id="btnRaceRestart" type="button" title="Restart on this track">Restart</button>
       <button id="btnRacePause" type="button" title="Pause or resume">Pause</button>
       <span class="race-hint">← → steer · ↑ gas · ↓ brake · R restart</span>
+      <label class="grip-control" title="Surface grip; lower values make the track more slippery">
+        <span class="grip-label">GRIP</span>
+        <input id="selGrip" type="range" min="0.15" max="1.5" step="0.05" value="0.5" aria-label="Surface grip">
+        <output id="gripValue" class="grip-value" for="selGrip">0.50</output>
+      </label>
     </div>
     <div class="touch-controls" aria-label="Touch driving controls">
       <div class="touch-cluster">
