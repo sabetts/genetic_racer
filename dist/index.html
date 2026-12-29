@@ -98,6 +98,7 @@ input {
   display: block;
   width: 100%;
   height: 100%;
+  touch-action: none;
 }
 
 .panel {
@@ -109,6 +110,16 @@ input {
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
   padding: 10px 12px;
   user-select: none;
+}
+
+#mapPanel {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+#mapPanel:focus-visible {
+  outline: 2px solid rgba(255, 211, 77, 0.8);
+  outline-offset: 2px;
 }
 
 #hud {
@@ -1114,7 +1125,7 @@ body.headless.tune-open #tunePanel {
     </div>
   </div>
 
-  <div id="mapPanel" class="panel">
+  <div id="mapPanel" class="panel" role="button" tabindex="0" title="Tap map to toggle fit / follow view" aria-label="Toggle fit or follow view">
     <div class="sheet-head">
       <span class="sheet-title">MAP</span>
     </div>
@@ -1235,6 +1246,7 @@ body.headless.tune-open #tunePanel {
       cameraLookAhead: 90,
       cameraFollowLookAheadFraction: 0.16,
       cameraFollowDefault: 0.2,
+      cameraFollowMaxZoom: 4,
       cameraFollowSmoothSlow: 0.75,
       cameraFollowSmoothFast: 0.18,
       cameraMaxSpeed: 3200,
@@ -3307,6 +3319,7 @@ body.headless.tune-open #tunePanel {
         options.cameraFollow != null
           ? clamp(options.cameraFollow, 0, 1)
           : config.render.cameraFollowDefault,
+      cameraZoom: 1,
       timeLimitSeconds: options.timeLimitSeconds,
       lapLimit: options.lapLimit != null ? Math.max(1, Math.floor(options.lapLimit)) : 2,
       runToken: 0
@@ -3404,6 +3417,7 @@ body.headless.tune-open #tunePanel {
       lastBrain = null;
       lastBrainKey = '';
       state.runToken += 1;
+      state.cameraZoom = 1;
       render();
       return evolver.getStats();
     }
@@ -3505,6 +3519,7 @@ body.headless.tune-open #tunePanel {
       state.simTime = 0;
       state.stepCount = 0;
       state.runToken += 1;
+      state.cameraZoom = 1;
       state.everBest = 0;
       refreshDemo();
       render();
@@ -3549,6 +3564,7 @@ body.headless.tune-open #tunePanel {
         everBest: state.everBest,
         simTime: state.simTime,
         cameraFollow: state.cameraFollow,
+        cameraZoom: state.cameraZoom,
         runToken: state.runToken,
         dtSim: options.dtSim,
         dtReal: options.dtReal,
@@ -3573,6 +3589,17 @@ body.headless.tune-open #tunePanel {
     function setCameraFollow(value) {
       state.cameraFollow = clamp(value, 0, 1);
       render();
+    }
+
+    function setCameraZoom(value) {
+      const maxZoom =
+        config.render.cameraFollowMaxZoom != null ? config.render.cameraFollowMaxZoom : 4;
+      state.cameraZoom = clamp(Number(value) || 1, 1, maxZoom);
+      render();
+    }
+
+    function zoomCamera(factor) {
+      setCameraZoom(state.cameraZoom * (Number(factor) || 1));
     }
 
     function setTimeLimit(value) {
@@ -3987,6 +4014,7 @@ body.headless.tune-open #tunePanel {
         alive: state.alive,
         leaderIndex: state.leaderIndex,
         cameraMode: state.cameraMode,
+        cameraZoom: state.cameraZoom,
         camera: renderer && renderer.stats ? renderer.stats.camera : null,
         baleCount: track.baleCount,
         minWidth: track.minWidth,
@@ -4194,6 +4222,8 @@ body.headless.tune-open #tunePanel {
       setAutoNext,
       setCameraMode,
       setCameraFollow,
+      setCameraZoom,
+      zoomCamera,
       setTimeLimit,
       setLapLimit,
       getTuning: tuningSnapshot,
@@ -4678,6 +4708,12 @@ body.headless.tune-open #tunePanel {
       };
     }
 
+    function cameraFollowZoom(state) {
+      const maxZoom =
+        config.render.cameraFollowMaxZoom != null ? config.render.cameraFollowMaxZoom : 4;
+      return clamp(state && state.cameraZoom != null ? state.cameraZoom : 1, 1, maxZoom);
+    }
+
     function followTarget(track, state, layoutChanged, bounds, rotation, padding) {
       const leaderIndex =
         state.leaderIndex != null && state.leaderIndex >= 0
@@ -4693,7 +4729,7 @@ body.headless.tune-open #tunePanel {
           Math.max(1, cssHeight - padding * 2),
           rotation
         ) * 1.005;
-      const scale = Math.max(baseScale, coverScale);
+      const scale = Math.max(baseScale, coverScale) * cameraFollowZoom(state);
       const fraction =
         config.render.cameraFollowLookAheadFraction != null
           ? config.render.cameraFollowLookAheadFraction
@@ -5214,6 +5250,7 @@ body.headless.tune-open #tunePanel {
         framing,
         camera: {
           mode: camera.mode,
+          zoom: cameraFollowZoom(state || {}),
           centerX: camera.centerX,
           centerY: camera.centerY,
           scale: camera.scale,
@@ -5730,6 +5767,110 @@ body.headless.tune-open #tunePanel {
 })(typeof globalThis !== 'undefined' ? (globalThis.Racer = globalThis.Racer || {}) : this);
 </script>
 <script>
+/* ---- 85-camera-gestures.js ---- */
+(function (Racer) {
+  'use strict';
+
+  const { clamp } = Racer.math;
+
+  function createCameraGestures(canvas, harness, options) {
+    options = options || {};
+    const pointers = new Map();
+    let pinchDistance = 0;
+    let tapCandidate = null;
+
+    function pairDistance() {
+      const list = Array.from(pointers.values());
+      if (list.length < 2) return 0;
+      return Math.hypot(list[0].x - list[1].x, list[0].y - list[1].y);
+    }
+
+    function zoomBy(factor) {
+      if (!harness || harness.state.cameraMode !== 'follow') return;
+      if (!Number.isFinite(factor) || factor <= 0 || Math.abs(factor - 1) < 0.001) return;
+      harness.zoomCamera(factor);
+      if (options.onZoom) options.onZoom(harness.state.cameraZoom);
+    }
+
+    function onWheel(event) {
+      if (!harness || harness.state.cameraMode !== 'follow') return;
+      event.preventDefault();
+      const unit =
+        event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1;
+      const factor = clamp(Math.exp(-event.deltaY * unit * 0.0015), 0.5, 2);
+      zoomBy(factor);
+    }
+
+    function onPointerDown(event) {
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      try {
+        canvas.setPointerCapture(event.pointerId);
+      } catch (error) {
+        // Synthetic events may not support pointer capture.
+      }
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (pointers.size === 1) {
+        tapCandidate = {
+          id: event.pointerId,
+          x: event.clientX,
+          y: event.clientY,
+          time: performance.now(),
+          moved: false
+        };
+      } else {
+        if (tapCandidate) tapCandidate.moved = true;
+        pinchDistance = pairDistance();
+      }
+    }
+
+    function onPointerMove(event) {
+      const pointer = pointers.get(event.pointerId);
+      if (!pointer) return;
+      pointer.x = event.clientX;
+      pointer.y = event.clientY;
+      if (
+        tapCandidate &&
+        tapCandidate.id === event.pointerId &&
+        Math.hypot(event.clientX - tapCandidate.x, event.clientY - tapCandidate.y) > 8
+      ) {
+        tapCandidate.moved = true;
+      }
+      if (pointers.size === 2) {
+        const distance = pairDistance();
+        if (pinchDistance > 0 && distance > 0) {
+          zoomBy(distance / pinchDistance);
+        }
+        pinchDistance = distance;
+      }
+    }
+
+    function onPointerEnd(event) {
+      if (!pointers.delete(event.pointerId)) return;
+      if (pointers.size === 2) pinchDistance = pairDistance();
+      else pinchDistance = 0;
+      if (tapCandidate && tapCandidate.id === event.pointerId) {
+        const isTap =
+          event.type === 'pointerup' &&
+          !tapCandidate.moved &&
+          pointers.size === 0 &&
+          performance.now() - tapCandidate.time < 500;
+        tapCandidate = null;
+        if (isTap && options.onTap) options.onTap();
+      }
+    }
+
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    canvas.addEventListener('pointerdown', onPointerDown);
+    canvas.addEventListener('pointermove', onPointerMove);
+    canvas.addEventListener('pointerup', onPointerEnd);
+    canvas.addEventListener('pointercancel', onPointerEnd);
+    canvas.addEventListener('lostpointercapture', onPointerEnd);
+  }
+
+  Racer.createCameraGestures = createCameraGestures;
+})(typeof globalThis !== 'undefined' ? (globalThis.Racer = globalThis.Racer || {}) : this);
+</script>
+<script>
 /* ---- 90-ui.js ---- */
 (function (Racer) {
   'use strict';
@@ -5801,6 +5942,7 @@ body.headless.tune-open #tunePanel {
     brainLegendLeft: el('brainLegendLeft'),
     brainLegendRight: el('brainLegendRight'),
     map: el('btnMap'),
+    mapPanel: el('mapPanel'),
     mapCars: el('mapCars'),
     more: el('btnMore'),
     backdrop: el('sheetBackdrop'),
@@ -5811,6 +5953,7 @@ body.headless.tune-open #tunePanel {
   };
 
   const speeds = [1, 2, 4, 8, 16];
+  const FOLLOW_ZOOM_PRESETS = [1, 2, 3];
   const POP_STORAGE_KEY = 'racer.population.v1';
   let speedIndex = 0;
   let paused = headless;
@@ -6042,12 +6185,22 @@ body.headless.tune-open #tunePanel {
     drawBrain(true);
   }
 
+  function formatFollowZoom(zoom) {
+    const value = Number(zoom) || 1;
+    const rounded = Math.round(value);
+    if (Math.abs(value - rounded) < 0.05) {
+      return rounded === 1 ? 'Follow' : `Follow ${rounded}\u00d7`;
+    }
+    return `Follow ${value.toFixed(1)}\u00d7`;
+  }
+
   function updateTrackUi() {
     const current = harness.track;
     ui.track.value = current.id;
     const follow = harness.state.cameraMode === 'follow';
-    ui.camera.textContent = follow ? 'Follow' : 'Fit';
+    ui.camera.textContent = follow ? formatFollowZoom(harness.state.cameraZoom) : 'Fit';
     ui.camera.classList.toggle('active', follow);
+    ui.camera.title = follow ? 'Cycle follow zoom / fit view' : 'Switch to follow view';
   }
 
   function drawMap() {
@@ -6060,7 +6213,10 @@ body.headless.tune-open #tunePanel {
       bestIndex: st.bestIndex,
       camera: renderer.camera
     });
-    ui.mapCars.textContent = `${minimap.stats.cars} cars`;
+    const follow = harness.state.cameraMode === 'follow';
+    ui.mapCars.textContent = `${minimap.stats.cars} cars · tap map for ${
+      follow ? 'fit' : 'follow'
+    }`;
   }
 
   function setMapOpen(value) {
@@ -6082,9 +6238,25 @@ body.headless.tune-open #tunePanel {
     refreshView();
   }
 
-  function toggleCamera() {
+  function cycleCameraView() {
+    if (harness.state.cameraMode !== 'follow') {
+      harness.setCameraZoom(1);
+      harness.setCameraMode('follow');
+    } else {
+      const next = FOLLOW_ZOOM_PRESETS.find(
+        (level) => level > harness.state.cameraZoom + 0.01
+      );
+      if (next != null) harness.setCameraZoom(next);
+      else harness.setCameraMode('fit');
+    }
+    updateTrackUi();
+    drawMap();
+  }
+
+  function toggleCameraFitFollow() {
     harness.setCameraMode(harness.state.cameraMode === 'follow' ? 'fit' : 'follow');
     updateTrackUi();
+    drawMap();
   }
 
   function cycleSpeed(direction) {
@@ -6729,7 +6901,19 @@ body.headless.tune-open #tunePanel {
   ui.map.addEventListener('click', () => setMapOpen(!mapOpen));
   ui.more.addEventListener('click', () => setMoreOpen(!moreOpen));
   ui.backdrop.addEventListener('click', () => closeCompactSheets(true));
-  ui.camera.addEventListener('click', toggleCamera);
+  ui.mapPanel.addEventListener('click', toggleCameraFitFollow);
+  ui.mapPanel.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    toggleCameraFitFollow();
+  });
+  ui.camera.addEventListener('click', cycleCameraView);
+  Racer.createCameraGestures(canvas, harness, {
+    onZoom: () => {
+      updateTrackUi();
+      drawMap();
+    }
+  });
   ui.runTime.addEventListener('change', (e) => applyTimeSetting(e.target.value));
   ui.lapLimit.addEventListener('change', (e) => applyLapSetting(e.target.value));
   ui.track.addEventListener('change', (e) => applyTrack(e.target.value));
@@ -6752,7 +6936,7 @@ body.headless.tune-open #tunePanel {
     } else if (key === 'r' || key === 'R') {
       restart();
     } else if (key === 'c' || key === 'C') {
-      toggleCamera();
+      cycleCameraView();
     } else if (key === 'm' || key === 'M') {
       setMapOpen(!mapOpen);
     } else if (key === 'n' || key === 'N') {

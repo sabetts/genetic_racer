@@ -79,6 +79,7 @@ select:focus-visible {
   display: block;
   width: 100%;
   height: 100%;
+  touch-action: none;
 }
 
 .panel {
@@ -172,6 +173,11 @@ select.select {
   display: flex;
   align-items: center;
   gap: 7px;
+}
+
+#btnRaceView.active {
+  border-color: rgba(255, 211, 77, 0.7);
+  color: var(--accent);
 }
 
 .race-hint {
@@ -308,12 +314,19 @@ select.select {
   }
 
   .race-actions {
-    justify-content: space-between;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    row-gap: 6px;
   }
 
   .race-actions button {
     min-height: 44px;
     flex: 0 0 auto;
+  }
+
+  #btnRaceView.active {
+    border-color: rgba(255, 211, 77, 0.7);
+    color: var(--accent);
   }
 
   #btnRacePause {
@@ -407,7 +420,8 @@ select.select {
     <div class="race-actions">
       <button id="btnRaceRestart" type="button" title="Restart on this track">Restart</button>
       <button id="btnRacePause" type="button" title="Pause or resume">Pause</button>
-      <span class="race-hint">← → steer · ↑ gas · ↓ brake · R restart</span>
+      <button id="btnRaceView" type="button" title="Cycle follow zoom / fit view">Follow</button>
+      <span class="race-hint">← → steer · ↑ gas · ↓ brake · R restart · C view</span>
       <label class="grip-control" title="Surface grip; lower values make the track more slippery">
         <span class="grip-label">GRIP</span>
         <input id="selGrip" type="range" min="0.15" max="1.5" step="0.05" value="0.5" aria-label="Surface grip">
@@ -503,6 +517,7 @@ select.select {
       cameraLookAhead: 90,
       cameraFollowLookAheadFraction: 0.16,
       cameraFollowDefault: 0.2,
+      cameraFollowMaxZoom: 4,
       cameraFollowSmoothSlow: 0.75,
       cameraFollowSmoothFast: 0.18,
       cameraMaxSpeed: 3200,
@@ -2575,6 +2590,7 @@ select.select {
         options.cameraFollow != null
           ? clamp(options.cameraFollow, 0, 1)
           : config.render.cameraFollowDefault,
+      cameraZoom: 1,
       timeLimitSeconds: options.timeLimitSeconds,
       lapLimit: options.lapLimit != null ? Math.max(1, Math.floor(options.lapLimit)) : 2,
       runToken: 0
@@ -2672,6 +2688,7 @@ select.select {
       lastBrain = null;
       lastBrainKey = '';
       state.runToken += 1;
+      state.cameraZoom = 1;
       render();
       return evolver.getStats();
     }
@@ -2773,6 +2790,7 @@ select.select {
       state.simTime = 0;
       state.stepCount = 0;
       state.runToken += 1;
+      state.cameraZoom = 1;
       state.everBest = 0;
       refreshDemo();
       render();
@@ -2817,6 +2835,7 @@ select.select {
         everBest: state.everBest,
         simTime: state.simTime,
         cameraFollow: state.cameraFollow,
+        cameraZoom: state.cameraZoom,
         runToken: state.runToken,
         dtSim: options.dtSim,
         dtReal: options.dtReal,
@@ -2841,6 +2860,17 @@ select.select {
     function setCameraFollow(value) {
       state.cameraFollow = clamp(value, 0, 1);
       render();
+    }
+
+    function setCameraZoom(value) {
+      const maxZoom =
+        config.render.cameraFollowMaxZoom != null ? config.render.cameraFollowMaxZoom : 4;
+      state.cameraZoom = clamp(Number(value) || 1, 1, maxZoom);
+      render();
+    }
+
+    function zoomCamera(factor) {
+      setCameraZoom(state.cameraZoom * (Number(factor) || 1));
     }
 
     function setTimeLimit(value) {
@@ -3255,6 +3285,7 @@ select.select {
         alive: state.alive,
         leaderIndex: state.leaderIndex,
         cameraMode: state.cameraMode,
+        cameraZoom: state.cameraZoom,
         camera: renderer && renderer.stats ? renderer.stats.camera : null,
         baleCount: track.baleCount,
         minWidth: track.minWidth,
@@ -3462,6 +3493,8 @@ select.select {
       setAutoNext,
       setCameraMode,
       setCameraFollow,
+      setCameraZoom,
+      zoomCamera,
       setTimeLimit,
       setLapLimit,
       getTuning: tuningSnapshot,
@@ -3946,6 +3979,12 @@ select.select {
       };
     }
 
+    function cameraFollowZoom(state) {
+      const maxZoom =
+        config.render.cameraFollowMaxZoom != null ? config.render.cameraFollowMaxZoom : 4;
+      return clamp(state && state.cameraZoom != null ? state.cameraZoom : 1, 1, maxZoom);
+    }
+
     function followTarget(track, state, layoutChanged, bounds, rotation, padding) {
       const leaderIndex =
         state.leaderIndex != null && state.leaderIndex >= 0
@@ -3961,7 +4000,7 @@ select.select {
           Math.max(1, cssHeight - padding * 2),
           rotation
         ) * 1.005;
-      const scale = Math.max(baseScale, coverScale);
+      const scale = Math.max(baseScale, coverScale) * cameraFollowZoom(state);
       const fraction =
         config.render.cameraFollowLookAheadFraction != null
           ? config.render.cameraFollowLookAheadFraction
@@ -4482,6 +4521,7 @@ select.select {
         framing,
         camera: {
           mode: camera.mode,
+          zoom: cameraFollowZoom(state || {}),
           centerX: camera.centerX,
           centerY: camera.centerY,
           scale: camera.scale,
@@ -4536,6 +4576,110 @@ select.select {
 })(typeof globalThis !== 'undefined' ? (globalThis.Racer = globalThis.Racer || {}) : this);
 </script>
 <script>
+/* ---- 85-camera-gestures.js ---- */
+(function (Racer) {
+  'use strict';
+
+  const { clamp } = Racer.math;
+
+  function createCameraGestures(canvas, harness, options) {
+    options = options || {};
+    const pointers = new Map();
+    let pinchDistance = 0;
+    let tapCandidate = null;
+
+    function pairDistance() {
+      const list = Array.from(pointers.values());
+      if (list.length < 2) return 0;
+      return Math.hypot(list[0].x - list[1].x, list[0].y - list[1].y);
+    }
+
+    function zoomBy(factor) {
+      if (!harness || harness.state.cameraMode !== 'follow') return;
+      if (!Number.isFinite(factor) || factor <= 0 || Math.abs(factor - 1) < 0.001) return;
+      harness.zoomCamera(factor);
+      if (options.onZoom) options.onZoom(harness.state.cameraZoom);
+    }
+
+    function onWheel(event) {
+      if (!harness || harness.state.cameraMode !== 'follow') return;
+      event.preventDefault();
+      const unit =
+        event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1;
+      const factor = clamp(Math.exp(-event.deltaY * unit * 0.0015), 0.5, 2);
+      zoomBy(factor);
+    }
+
+    function onPointerDown(event) {
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      try {
+        canvas.setPointerCapture(event.pointerId);
+      } catch (error) {
+        // Synthetic events may not support pointer capture.
+      }
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (pointers.size === 1) {
+        tapCandidate = {
+          id: event.pointerId,
+          x: event.clientX,
+          y: event.clientY,
+          time: performance.now(),
+          moved: false
+        };
+      } else {
+        if (tapCandidate) tapCandidate.moved = true;
+        pinchDistance = pairDistance();
+      }
+    }
+
+    function onPointerMove(event) {
+      const pointer = pointers.get(event.pointerId);
+      if (!pointer) return;
+      pointer.x = event.clientX;
+      pointer.y = event.clientY;
+      if (
+        tapCandidate &&
+        tapCandidate.id === event.pointerId &&
+        Math.hypot(event.clientX - tapCandidate.x, event.clientY - tapCandidate.y) > 8
+      ) {
+        tapCandidate.moved = true;
+      }
+      if (pointers.size === 2) {
+        const distance = pairDistance();
+        if (pinchDistance > 0 && distance > 0) {
+          zoomBy(distance / pinchDistance);
+        }
+        pinchDistance = distance;
+      }
+    }
+
+    function onPointerEnd(event) {
+      if (!pointers.delete(event.pointerId)) return;
+      if (pointers.size === 2) pinchDistance = pairDistance();
+      else pinchDistance = 0;
+      if (tapCandidate && tapCandidate.id === event.pointerId) {
+        const isTap =
+          event.type === 'pointerup' &&
+          !tapCandidate.moved &&
+          pointers.size === 0 &&
+          performance.now() - tapCandidate.time < 500;
+        tapCandidate = null;
+        if (isTap && options.onTap) options.onTap();
+      }
+    }
+
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    canvas.addEventListener('pointerdown', onPointerDown);
+    canvas.addEventListener('pointermove', onPointerMove);
+    canvas.addEventListener('pointerup', onPointerEnd);
+    canvas.addEventListener('pointercancel', onPointerEnd);
+    canvas.addEventListener('lostpointercapture', onPointerEnd);
+  }
+
+  Racer.createCameraGestures = createCameraGestures;
+})(typeof globalThis !== 'undefined' ? (globalThis.Racer = globalThis.Racer || {}) : this);
+</script>
+<script>
 /* ---- race-ui.js ---- */
 (function (Racer) {
   'use strict';
@@ -4552,6 +4696,7 @@ select.select {
   const statusNode = document.getElementById('raceStatus');
   const restartBtn = document.getElementById('btnRaceRestart');
   const pauseBtn = document.getElementById('btnRacePause');
+  const viewBtn = document.getElementById('btnRaceView');
   const gripInput = document.getElementById('selGrip');
   const gripValue = document.getElementById('gripValue');
   const gripRange = (Racer.tuning && Racer.tuning.ranges.surfaceGrip) || [0.15, 1.5];
@@ -4574,6 +4719,7 @@ select.select {
   Racer.harness = harness;
 
   const held = { left: false, right: false, gas: false, brake: false };
+  const FOLLOW_ZOOM_PRESETS = [1, 2, 3];
   let paused = false;
   let accumulator = 0;
   let lastTime = performance.now();
@@ -4623,21 +4769,58 @@ select.select {
     if (paused) accumulator = 0;
   }
 
+  function formatFollowZoom(zoom) {
+    const value = Number(zoom) || 1;
+    const rounded = Math.round(value);
+    if (Math.abs(value - rounded) < 0.05) {
+      return rounded === 1 ? 'Follow' : `Follow ${rounded}\u00d7`;
+    }
+    return `Follow ${value.toFixed(1)}\u00d7`;
+  }
+
+  function syncViewButton() {
+    const follow = harness.state.cameraMode === 'follow';
+    viewBtn.textContent = follow ? formatFollowZoom(harness.state.cameraZoom) : 'Fit';
+    viewBtn.classList.toggle('active', follow);
+    viewBtn.title = follow ? 'Cycle follow zoom / fit view' : 'Switch to follow view';
+  }
+
+  function cycleCameraView() {
+    if (harness.state.cameraMode !== 'follow') {
+      harness.setCameraZoom(1);
+      harness.setCameraMode('follow');
+    } else {
+      const next = FOLLOW_ZOOM_PRESETS.find(
+        (level) => level > harness.state.cameraZoom + 0.01
+      );
+      if (next != null) harness.setCameraZoom(next);
+      else harness.setCameraMode('fit');
+    }
+    syncViewButton();
+  }
+
+  function toggleCameraFitFollow() {
+    harness.setCameraMode(harness.state.cameraMode === 'follow' ? 'fit' : 'follow');
+    syncViewButton();
+  }
+
   function restart() {
     clearHeld();
     setPaused(false);
     harness.startManual();
-    harness.setCameraMode('follow');
     renderer.resetCamera();
     accumulator = 0;
     harness.render({ snapCamera: true, dtSim: 0, dtReal: 0 });
+    syncViewButton();
     updateHud();
   }
 
   function selectTrack(id) {
     if (!id || id === harness.state.track.id) return;
+    const mode = harness.state.cameraMode;
     harness.setTrackById(id);
     Racer.track = harness.state.track;
+    harness.setCameraMode(mode);
     trackSelect.value = id;
     restart();
   }
@@ -4700,7 +4883,12 @@ select.select {
 
   restartBtn.addEventListener('click', restart);
   pauseBtn.addEventListener('click', () => setPaused(!paused));
+  viewBtn.addEventListener('click', cycleCameraView);
   trackSelect.addEventListener('change', (event) => selectTrack(event.target.value));
+  Racer.createCameraGestures(canvas, harness, {
+    onZoom: syncViewButton,
+    onTap: toggleCameraFitFollow
+  });
 
   window.addEventListener('keydown', (event) => {
     const typing =
@@ -4713,6 +4901,11 @@ select.select {
     if (event.code === 'Space' && !typing) {
       event.preventDefault();
       setPaused(!paused);
+      return;
+    }
+    if (event.code === 'KeyC' && !typing) {
+      event.preventDefault();
+      cycleCameraView();
       return;
     }
     const action = KEY_ACTIONS[event.code];
@@ -4812,6 +5005,8 @@ select.select {
     selectTrack,
     setPaused,
     setGrip,
+    cycleCameraView,
+    toggleCameraFitFollow,
     get held() {
       return Object.assign({}, held);
     },

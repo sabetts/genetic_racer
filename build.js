@@ -29,6 +29,7 @@ const raceScripts = [
   '60-episode.js',
   '70-harness.js',
   '80-renderer.js',
+  '85-camera-gestures.js',
   'race-ui.js'
 ];
 

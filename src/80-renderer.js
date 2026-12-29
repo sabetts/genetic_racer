@@ -447,6 +447,12 @@
       };
     }
 
+    function cameraFollowZoom(state) {
+      const maxZoom =
+        config.render.cameraFollowMaxZoom != null ? config.render.cameraFollowMaxZoom : 4;
+      return clamp(state && state.cameraZoom != null ? state.cameraZoom : 1, 1, maxZoom);
+    }
+
     function followTarget(track, state, layoutChanged, bounds, rotation, padding) {
       const leaderIndex =
         state.leaderIndex != null && state.leaderIndex >= 0
@@ -462,7 +468,7 @@
           Math.max(1, cssHeight - padding * 2),
           rotation
         ) * 1.005;
-      const scale = Math.max(baseScale, coverScale);
+      const scale = Math.max(baseScale, coverScale) * cameraFollowZoom(state);
       const fraction =
         config.render.cameraFollowLookAheadFraction != null
           ? config.render.cameraFollowLookAheadFraction
@@ -983,6 +989,7 @@
         framing,
         camera: {
           mode: camera.mode,
+          zoom: cameraFollowZoom(state || {}),
           centerX: camera.centerX,
           centerY: camera.centerY,
           scale: camera.scale,

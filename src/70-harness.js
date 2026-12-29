@@ -27,6 +27,7 @@
         options.cameraFollow != null
           ? clamp(options.cameraFollow, 0, 1)
           : config.render.cameraFollowDefault,
+      cameraZoom: 1,
       timeLimitSeconds: options.timeLimitSeconds,
       lapLimit: options.lapLimit != null ? Math.max(1, Math.floor(options.lapLimit)) : 2,
       runToken: 0
@@ -124,6 +125,7 @@
       lastBrain = null;
       lastBrainKey = '';
       state.runToken += 1;
+      state.cameraZoom = 1;
       render();
       return evolver.getStats();
     }
@@ -225,6 +227,7 @@
       state.simTime = 0;
       state.stepCount = 0;
       state.runToken += 1;
+      state.cameraZoom = 1;
       state.everBest = 0;
       refreshDemo();
       render();
@@ -269,6 +272,7 @@
         everBest: state.everBest,
         simTime: state.simTime,
         cameraFollow: state.cameraFollow,
+        cameraZoom: state.cameraZoom,
         runToken: state.runToken,
         dtSim: options.dtSim,
         dtReal: options.dtReal,
@@ -293,6 +297,17 @@
     function setCameraFollow(value) {
       state.cameraFollow = clamp(value, 0, 1);
       render();
+    }
+
+    function setCameraZoom(value) {
+      const maxZoom =
+        config.render.cameraFollowMaxZoom != null ? config.render.cameraFollowMaxZoom : 4;
+      state.cameraZoom = clamp(Number(value) || 1, 1, maxZoom);
+      render();
+    }
+
+    function zoomCamera(factor) {
+      setCameraZoom(state.cameraZoom * (Number(factor) || 1));
     }
 
     function setTimeLimit(value) {
@@ -707,6 +722,7 @@
         alive: state.alive,
         leaderIndex: state.leaderIndex,
         cameraMode: state.cameraMode,
+        cameraZoom: state.cameraZoom,
         camera: renderer && renderer.stats ? renderer.stats.camera : null,
         baleCount: track.baleCount,
         minWidth: track.minWidth,
@@ -914,6 +930,8 @@
       setAutoNext,
       setCameraMode,
       setCameraFollow,
+      setCameraZoom,
+      zoomCamera,
       setTimeLimit,
       setLapLimit,
       getTuning: tuningSnapshot,

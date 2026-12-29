@@ -73,6 +73,7 @@
       cameraLookAhead: 90,
       cameraFollowLookAheadFraction: 0.16,
       cameraFollowDefault: 0.2,
+      cameraFollowMaxZoom: 4,
       cameraFollowSmoothSlow: 0.75,
       cameraFollowSmoothFast: 0.18,
       cameraMaxSpeed: 3200,

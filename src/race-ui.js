@@ -13,6 +13,7 @@
   const statusNode = document.getElementById('raceStatus');
   const restartBtn = document.getElementById('btnRaceRestart');
   const pauseBtn = document.getElementById('btnRacePause');
+  const viewBtn = document.getElementById('btnRaceView');
   const gripInput = document.getElementById('selGrip');
   const gripValue = document.getElementById('gripValue');
   const gripRange = (Racer.tuning && Racer.tuning.ranges.surfaceGrip) || [0.15, 1.5];
@@ -35,6 +36,7 @@
   Racer.harness = harness;
 
   const held = { left: false, right: false, gas: false, brake: false };
+  const FOLLOW_ZOOM_PRESETS = [1, 2, 3];
   let paused = false;
   let accumulator = 0;
   let lastTime = performance.now();
@@ -84,21 +86,58 @@
     if (paused) accumulator = 0;
   }
 
+  function formatFollowZoom(zoom) {
+    const value = Number(zoom) || 1;
+    const rounded = Math.round(value);
+    if (Math.abs(value - rounded) < 0.05) {
+      return rounded === 1 ? 'Follow' : `Follow ${rounded}\u00d7`;
+    }
+    return `Follow ${value.toFixed(1)}\u00d7`;
+  }
+
+  function syncViewButton() {
+    const follow = harness.state.cameraMode === 'follow';
+    viewBtn.textContent = follow ? formatFollowZoom(harness.state.cameraZoom) : 'Fit';
+    viewBtn.classList.toggle('active', follow);
+    viewBtn.title = follow ? 'Cycle follow zoom / fit view' : 'Switch to follow view';
+  }
+
+  function cycleCameraView() {
+    if (harness.state.cameraMode !== 'follow') {
+      harness.setCameraZoom(1);
+      harness.setCameraMode('follow');
+    } else {
+      const next = FOLLOW_ZOOM_PRESETS.find(
+        (level) => level > harness.state.cameraZoom + 0.01
+      );
+      if (next != null) harness.setCameraZoom(next);
+      else harness.setCameraMode('fit');
+    }
+    syncViewButton();
+  }
+
+  function toggleCameraFitFollow() {
+    harness.setCameraMode(harness.state.cameraMode === 'follow' ? 'fit' : 'follow');
+    syncViewButton();
+  }
+
   function restart() {
     clearHeld();
     setPaused(false);
     harness.startManual();
-    harness.setCameraMode('follow');
     renderer.resetCamera();
     accumulator = 0;
     harness.render({ snapCamera: true, dtSim: 0, dtReal: 0 });
+    syncViewButton();
     updateHud();
   }
 
   function selectTrack(id) {
     if (!id || id === harness.state.track.id) return;
+    const mode = harness.state.cameraMode;
     harness.setTrackById(id);
     Racer.track = harness.state.track;
+    harness.setCameraMode(mode);
     trackSelect.value = id;
     restart();
   }
@@ -161,7 +200,12 @@
 
   restartBtn.addEventListener('click', restart);
   pauseBtn.addEventListener('click', () => setPaused(!paused));
+  viewBtn.addEventListener('click', cycleCameraView);
   trackSelect.addEventListener('change', (event) => selectTrack(event.target.value));
+  Racer.createCameraGestures(canvas, harness, {
+    onZoom: syncViewButton,
+    onTap: toggleCameraFitFollow
+  });
 
   window.addEventListener('keydown', (event) => {
     const typing =
@@ -174,6 +218,11 @@
     if (event.code === 'Space' && !typing) {
       event.preventDefault();
       setPaused(!paused);
+      return;
+    }
+    if (event.code === 'KeyC' && !typing) {
+      event.preventDefault();
+      cycleCameraView();
       return;
     }
     const action = KEY_ACTIONS[event.code];
@@ -273,6 +322,8 @@
     selectTrack,
     setPaused,
     setGrip,
+    cycleCameraView,
+    toggleCameraFitFollow,
     get held() {
       return Object.assign({}, held);
     },

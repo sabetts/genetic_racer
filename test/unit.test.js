@@ -1096,6 +1096,30 @@ test('live sim and car tuning applies without restarting the episode', () => {
   assert.ok(car.speed <= 200 + 1e-6);
 });
 
+test('camera follow zoom clamps and resets on new runs', () => {
+  const { Racer, config, track } = setup();
+  const harness = Racer.createHarness({
+    config,
+    track,
+    renderer: { draw() { return {}; } },
+    render: false
+  });
+  harness.resetEvolution(1);
+  harness.setCameraZoom(2);
+  assert.equal(harness.state.cameraZoom, 2);
+  harness.zoomCamera(10);
+  assert.equal(harness.state.cameraZoom, config.render.cameraFollowMaxZoom);
+  harness.setCameraZoom(0.5);
+  assert.equal(harness.state.cameraZoom, 1);
+  harness.setCameraZoom(2.5);
+  assert.equal(harness.getStats().cameraZoom, 2.5);
+  harness.resetEvolution(2);
+  assert.equal(harness.state.cameraZoom, 1);
+  harness.setCameraZoom(3);
+  harness.startManual();
+  assert.equal(harness.state.cameraZoom, 1);
+});
+
 test('fit geometry supports asymmetric UI insets and rotation', () => {
   const Racer = loadRacer();
   const geometry = Racer.viewGeometry;

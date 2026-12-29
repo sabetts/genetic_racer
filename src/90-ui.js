@@ -68,6 +68,7 @@
     brainLegendLeft: el('brainLegendLeft'),
     brainLegendRight: el('brainLegendRight'),
     map: el('btnMap'),
+    mapPanel: el('mapPanel'),
     mapCars: el('mapCars'),
     more: el('btnMore'),
     backdrop: el('sheetBackdrop'),
@@ -78,6 +79,7 @@
   };
 
   const speeds = [1, 2, 4, 8, 16];
+  const FOLLOW_ZOOM_PRESETS = [1, 2, 3];
   const POP_STORAGE_KEY = 'racer.population.v1';
   let speedIndex = 0;
   let paused = headless;
@@ -309,12 +311,22 @@
     drawBrain(true);
   }
 
+  function formatFollowZoom(zoom) {
+    const value = Number(zoom) || 1;
+    const rounded = Math.round(value);
+    if (Math.abs(value - rounded) < 0.05) {
+      return rounded === 1 ? 'Follow' : `Follow ${rounded}\u00d7`;
+    }
+    return `Follow ${value.toFixed(1)}\u00d7`;
+  }
+
   function updateTrackUi() {
     const current = harness.track;
     ui.track.value = current.id;
     const follow = harness.state.cameraMode === 'follow';
-    ui.camera.textContent = follow ? 'Follow' : 'Fit';
+    ui.camera.textContent = follow ? formatFollowZoom(harness.state.cameraZoom) : 'Fit';
     ui.camera.classList.toggle('active', follow);
+    ui.camera.title = follow ? 'Cycle follow zoom / fit view' : 'Switch to follow view';
   }
 
   function drawMap() {
@@ -327,7 +339,10 @@
       bestIndex: st.bestIndex,
       camera: renderer.camera
     });
-    ui.mapCars.textContent = `${minimap.stats.cars} cars`;
+    const follow = harness.state.cameraMode === 'follow';
+    ui.mapCars.textContent = `${minimap.stats.cars} cars · tap map for ${
+      follow ? 'fit' : 'follow'
+    }`;
   }
 
   function setMapOpen(value) {
@@ -349,9 +364,25 @@
     refreshView();
   }
 
-  function toggleCamera() {
+  function cycleCameraView() {
+    if (harness.state.cameraMode !== 'follow') {
+      harness.setCameraZoom(1);
+      harness.setCameraMode('follow');
+    } else {
+      const next = FOLLOW_ZOOM_PRESETS.find(
+        (level) => level > harness.state.cameraZoom + 0.01
+      );
+      if (next != null) harness.setCameraZoom(next);
+      else harness.setCameraMode('fit');
+    }
+    updateTrackUi();
+    drawMap();
+  }
+
+  function toggleCameraFitFollow() {
     harness.setCameraMode(harness.state.cameraMode === 'follow' ? 'fit' : 'follow');
     updateTrackUi();
+    drawMap();
   }
 
   function cycleSpeed(direction) {
@@ -996,7 +1027,19 @@
   ui.map.addEventListener('click', () => setMapOpen(!mapOpen));
   ui.more.addEventListener('click', () => setMoreOpen(!moreOpen));
   ui.backdrop.addEventListener('click', () => closeCompactSheets(true));
-  ui.camera.addEventListener('click', toggleCamera);
+  ui.mapPanel.addEventListener('click', toggleCameraFitFollow);
+  ui.mapPanel.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    toggleCameraFitFollow();
+  });
+  ui.camera.addEventListener('click', cycleCameraView);
+  Racer.createCameraGestures(canvas, harness, {
+    onZoom: () => {
+      updateTrackUi();
+      drawMap();
+    }
+  });
   ui.runTime.addEventListener('change', (e) => applyTimeSetting(e.target.value));
   ui.lapLimit.addEventListener('change', (e) => applyLapSetting(e.target.value));
   ui.track.addEventListener('change', (e) => applyTrack(e.target.value));
@@ -1019,7 +1062,7 @@
     } else if (key === 'r' || key === 'R') {
       restart();
     } else if (key === 'c' || key === 'C') {
-      toggleCamera();
+      cycleCameraView();
     } else if (key === 'm' || key === 'M') {
       setMapOpen(!mapOpen);
     } else if (key === 'n' || key === 'N') {

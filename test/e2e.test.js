@@ -632,6 +632,16 @@ test('large track follows the leading car with fit/follow camera', { timeout: 12
   assert.ok(moved.screen.y >= 0 && moved.screen.y <= 800);
 
   await page.keyboard.press('c');
+  const zoomed2 = await page.evaluate(() => ({
+    zoom: Racer.harness.state.cameraZoom,
+    label: document.getElementById('btnCamera').textContent
+  }));
+  assert.equal(zoomed2.zoom, 2);
+  assert.equal(zoomed2.label, 'Follow 2\u00d7');
+  await page.keyboard.press('c');
+  const zoomed3 = await page.evaluate(() => Racer.harness.state.cameraZoom);
+  assert.equal(zoomed3, 3);
+  await page.keyboard.press('c');
   const fit = await page.evaluate(() => {
     const h = Racer.harness;
     const start = Racer.renderer.stats.camera;
@@ -680,6 +690,118 @@ test('large track follows the leading car with fit/follow camera', { timeout: 12
   await page.close();
 });
 
+test('camera view cycles follow zoom levels and map tap toggles fit and follow', { timeout: 120000 }, async () => {
+  const { page, errors } = await openPage('?mode=headless&ui=1&brain=0&track=grand-loop');
+  const initial = await page.evaluate(() => {
+    const h = Racer.harness;
+    h.startGeneration();
+    h.tick(120);
+    Racer.refreshView();
+    const c1 = (h.setCameraZoom(1), h.render({ snapCamera: true }), Racer.renderer.stats.camera.scale);
+    const c2 = (h.setCameraZoom(2), h.render({ snapCamera: true }), Racer.renderer.stats.camera.scale);
+    h.setCameraZoom(1);
+    Racer.refreshView();
+    return {
+      mode: h.state.cameraMode,
+      zoom: h.state.cameraZoom,
+      label: document.getElementById('btnCamera').textContent,
+      scale1: c1,
+      scale2: c2
+    };
+  });
+  assert.equal(initial.mode, 'follow');
+  assert.equal(initial.zoom, 1);
+  assert.equal(initial.label, 'Follow');
+  assert.ok(initial.scale2 > initial.scale1 * 1.9, `zoom scale ${initial.scale1} -> ${initial.scale2}`);
+
+  await page.click('#btnCamera');
+  let state = await page.evaluate(() => ({
+    mode: Racer.harness.state.cameraMode,
+    zoom: Racer.harness.state.cameraZoom,
+    label: document.getElementById('btnCamera').textContent
+  }));
+  assert.equal(state.mode, 'follow');
+  assert.equal(state.zoom, 2);
+  assert.equal(state.label, 'Follow 2\u00d7');
+
+  await page.click('#btnCamera');
+  state = await page.evaluate(() => ({
+    zoom: Racer.harness.state.cameraZoom,
+    label: document.getElementById('btnCamera').textContent
+  }));
+  assert.equal(state.zoom, 3);
+  assert.equal(state.label, 'Follow 3\u00d7');
+
+  await page.click('#btnCamera');
+  state = await page.evaluate(() => ({
+    mode: Racer.harness.state.cameraMode,
+    zoom: Racer.harness.state.cameraZoom,
+    label: document.getElementById('btnCamera').textContent
+  }));
+  assert.equal(state.mode, 'fit');
+  assert.equal(state.label, 'Fit');
+  assert.equal(state.zoom, 3);
+
+  await page.click('#mapPanel');
+  state = await page.evaluate(() => ({
+    mode: Racer.harness.state.cameraMode,
+    zoom: Racer.harness.state.cameraZoom,
+    label: document.getElementById('btnCamera').textContent
+  }));
+  assert.equal(state.mode, 'follow');
+  assert.equal(state.zoom, 3);
+  assert.equal(state.label, 'Follow 3\u00d7');
+
+  await page.click('#mapPanel');
+  state = await page.evaluate(() => ({
+    mode: Racer.harness.state.cameraMode,
+    label: document.getElementById('btnCamera').textContent
+  }));
+  assert.equal(state.mode, 'fit');
+  assert.equal(state.label, 'Fit');
+
+  await page.click('#btnCamera');
+  state = await page.evaluate(() => ({
+    mode: Racer.harness.state.cameraMode,
+    zoom: Racer.harness.state.cameraZoom,
+    label: document.getElementById('btnCamera').textContent
+  }));
+  assert.equal(state.mode, 'follow');
+  assert.equal(state.zoom, 1);
+  assert.equal(state.label, 'Follow');
+
+  await page.dispatchEvent('#stage', 'wheel', { deltaY: -300, deltaMode: 0 });
+  const wheeled = await page.evaluate(() => ({
+    zoom: Racer.harness.state.cameraZoom,
+    label: document.getElementById('btnCamera').textContent
+  }));
+  assert.ok(wheeled.zoom > 1, `wheel should zoom in, zoom=${wheeled.zoom}`);
+  assert.ok(wheeled.zoom < 4);
+  assert.notEqual(wheeled.label, 'Follow');
+
+  const clamped = await page.evaluate(() => {
+    const h = Racer.harness;
+    h.setCameraZoom(99);
+    const high = h.state.cameraZoom;
+    h.setCameraZoom(0.1);
+    const low = h.state.cameraZoom;
+    h.setCameraZoom(2);
+    h.resetEvolution(7);
+    const afterReset = h.state.cameraZoom;
+    h.setCameraZoom(3);
+    h.startManual();
+    const afterManual = h.state.cameraZoom;
+    return { high, low, afterReset, afterManual };
+  });
+  assert.equal(clamped.high, 4);
+  assert.equal(clamped.low, 1);
+  assert.equal(clamped.afterReset, 1);
+  assert.equal(clamped.afterManual, 1);
+
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('track selector switches layouts and resets the run', { timeout: 120000 }, async () => {
   const { page, errors } = await openPage('?mode=headless&ui=1&brain=0');
 
@@ -710,6 +832,8 @@ test('track selector switches layouts and resets the run', { timeout: 120000 }, 
   assert.equal(narrows.cameraLabel, 'Follow');
   assert.equal(narrows.warnings, 0);
 
+  await page.keyboard.press('c');
+  await page.keyboard.press('c');
   await page.keyboard.press('c');
   await page.evaluate(() => Racer.refreshView());
   await page.screenshot({ path: path.join(ARTIFACTS, 'e2e-narrows-fit.png') });
@@ -2437,6 +2561,73 @@ test('free-drive race page drives with arrow keys and supports restart, tracks, 
   assert.equal(grip.race, 0.8);
   assert.equal(grip.label, '0.80');
 
+  await page.click('#btnRaceView');
+  let view = await page.evaluate(() => ({
+    mode: Racer.harness.state.cameraMode,
+    zoom: Racer.harness.state.cameraZoom,
+    label: document.getElementById('btnRaceView').textContent
+  }));
+  assert.equal(view.mode, 'follow');
+  assert.equal(view.zoom, 2);
+  assert.equal(view.label, 'Follow 2\u00d7');
+
+  await page.click('#btnRaceView');
+  view = await page.evaluate(() => ({
+    zoom: Racer.harness.state.cameraZoom,
+    label: document.getElementById('btnRaceView').textContent
+  }));
+  assert.equal(view.zoom, 3);
+  assert.equal(view.label, 'Follow 3\u00d7');
+
+  await page.click('#btnRaceView');
+  view = await page.evaluate(() => ({
+    mode: Racer.harness.state.cameraMode,
+    label: document.getElementById('btnRaceView').textContent
+  }));
+  assert.equal(view.mode, 'fit');
+  assert.equal(view.label, 'Fit');
+
+  await page.mouse.click(640, 200);
+  view = await page.evaluate(() => ({
+    mode: Racer.harness.state.cameraMode,
+    zoom: Racer.harness.state.cameraZoom,
+    label: document.getElementById('btnRaceView').textContent
+  }));
+  assert.equal(view.mode, 'follow');
+  assert.equal(view.zoom, 3);
+  assert.equal(view.label, 'Follow 3\u00d7');
+
+  await page.mouse.click(640, 200);
+  view = await page.evaluate(() => Racer.harness.state.cameraMode);
+  assert.equal(view, 'fit');
+
+  await page.click('#btnRaceView');
+  view = await page.evaluate(() => ({
+    mode: Racer.harness.state.cameraMode,
+    zoom: Racer.harness.state.cameraZoom,
+    label: document.getElementById('btnRaceView').textContent
+  }));
+  assert.equal(view.mode, 'follow');
+  assert.equal(view.zoom, 1);
+  assert.equal(view.label, 'Follow');
+
+  await page.dispatchEvent('#stage', 'wheel', { deltaY: -300, deltaMode: 0 });
+  view = await page.evaluate(() => ({
+    zoom: Racer.harness.state.cameraZoom,
+    label: document.getElementById('btnRaceView').textContent
+  }));
+  assert.ok(view.zoom > 1 && view.zoom < 4, `race wheel zoom ${view.zoom}`);
+  assert.notEqual(view.label, 'Follow');
+
+  await page.keyboard.press('KeyR');
+  await page.waitForTimeout(80);
+  view = await page.evaluate(() => ({
+    zoom: Racer.harness.state.cameraZoom,
+    label: document.getElementById('btnRaceView').textContent
+  }));
+  assert.equal(view.zoom, 1);
+  assert.equal(view.label, 'Follow');
+
   await page.screenshot({ path: path.join(ARTIFACTS, 'e2e-race-desktop.png') });
   assert.deepEqual(failures, []);
   assert.deepEqual(errors, []);
@@ -2475,6 +2666,7 @@ test('free-drive race page supports touch controls on mobile', { timeout: 120000
       stage: rect('stage'),
       controls: rect('controls'),
       grip: rect('selGrip'),
+      view: rect('btnRaceView'),
       touchDisplay: getComputedStyle(document.querySelector('.touch-controls')).display,
       buttons: ['btnLeft', 'btnRight', 'btnBrake', 'btnGas'].map(button),
       viewport: { width: window.innerWidth, height: window.innerHeight }
@@ -2483,6 +2675,8 @@ test('free-drive race page supports touch controls on mobile', { timeout: 120000
   assert.notEqual(layout.touchDisplay, 'none');
   assert.ok(layout.grip.width >= 40, `grip slider width ${layout.grip.width}`);
   assert.ok(layout.grip.right <= layout.viewport.width + 1, 'grip control should fit on screen');
+  assert.ok(layout.view.width >= 44 && layout.view.height >= 44, 'view button target too small');
+  assert.ok(layout.view.right <= layout.viewport.width + 1, 'view button should fit on screen');
   assert.ok(layout.stage.y >= layout.hud.bottom - 1, 'stage should start below the HUD');
   assert.ok(layout.stage.bottom <= layout.controls.y + 1, 'stage should end above the controls');
   assert.ok(layout.stage.height > 300, `stage height ${layout.stage.height}`);
@@ -2542,6 +2736,111 @@ test('free-drive race page supports touch controls on mobile', { timeout: 120000
   });
   assert.equal(restarted.speed, 0);
   assert.ok(Math.abs(restarted.x - restarted.startX) < 5);
+
+  await page.tap('#btnRaceView');
+  let view = await page.evaluate(() => ({
+    mode: Racer.harness.state.cameraMode,
+    zoom: Racer.harness.state.cameraZoom,
+    label: document.getElementById('btnRaceView').textContent
+  }));
+  assert.equal(view.mode, 'follow');
+  assert.equal(view.zoom, 2);
+  assert.equal(view.label, 'Follow 2\u00d7');
+
+  await page.dispatchEvent('#stage', 'pointerdown', {
+    pointerId: 31,
+    pointerType: 'touch',
+    isPrimary: true,
+    clientX: 120,
+    clientY: 300,
+    buttons: 1
+  });
+  await page.dispatchEvent('#stage', 'pointerdown', {
+    pointerId: 32,
+    pointerType: 'touch',
+    isPrimary: true,
+    clientX: 240,
+    clientY: 300,
+    buttons: 1
+  });
+  await page.dispatchEvent('#stage', 'pointermove', {
+    pointerId: 31,
+    pointerType: 'touch',
+    isPrimary: true,
+    clientX: 80,
+    clientY: 300,
+    buttons: 1
+  });
+  await page.dispatchEvent('#stage', 'pointerup', {
+    pointerId: 31,
+    pointerType: 'touch',
+    isPrimary: true,
+    clientX: 80,
+    clientY: 300,
+    buttons: 0
+  });
+  await page.dispatchEvent('#stage', 'pointerup', {
+    pointerId: 32,
+    pointerType: 'touch',
+    isPrimary: true,
+    clientX: 240,
+    clientY: 300,
+    buttons: 0
+  });
+  const pinched = await page.evaluate(() => ({
+    mode: Racer.harness.state.cameraMode,
+    zoom: Racer.harness.state.cameraZoom
+  }));
+  assert.equal(pinched.mode, 'follow');
+  assert.ok(pinched.zoom > 2.2, `pinch should zoom in, zoom=${pinched.zoom}`);
+
+  await page.dispatchEvent('#stage', 'pointerdown', {
+    pointerId: 41,
+    pointerType: 'touch',
+    isPrimary: true,
+    clientX: 195,
+    clientY: 300,
+    buttons: 1
+  });
+  await page.dispatchEvent('#stage', 'pointerup', {
+    pointerId: 41,
+    pointerType: 'touch',
+    isPrimary: true,
+    clientX: 195,
+    clientY: 300,
+    buttons: 0
+  });
+  const tapped = await page.evaluate(() => ({
+    mode: Racer.harness.state.cameraMode,
+    zoom: Racer.harness.state.cameraZoom,
+    label: document.getElementById('btnRaceView').textContent
+  }));
+  assert.equal(tapped.mode, 'fit');
+  assert.equal(tapped.label, 'Fit');
+  assert.equal(tapped.zoom, pinched.zoom);
+
+  await page.dispatchEvent('#stage', 'pointerdown', {
+    pointerId: 42,
+    pointerType: 'touch',
+    isPrimary: true,
+    clientX: 195,
+    clientY: 300,
+    buttons: 1
+  });
+  await page.dispatchEvent('#stage', 'pointerup', {
+    pointerId: 42,
+    pointerType: 'touch',
+    isPrimary: true,
+    clientX: 195,
+    clientY: 300,
+    buttons: 0
+  });
+  const tappedBack = await page.evaluate(() => ({
+    mode: Racer.harness.state.cameraMode,
+    zoom: Racer.harness.state.cameraZoom
+  }));
+  assert.equal(tappedBack.mode, 'follow');
+  assert.equal(tappedBack.zoom, pinched.zoom);
 
   await page.screenshot({ path: path.join(ARTIFACTS, 'e2e-race-mobile.png') });
   assert.deepEqual(errors, []);
