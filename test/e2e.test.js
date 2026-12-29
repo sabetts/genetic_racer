@@ -2386,10 +2386,10 @@ test('free-drive race page drives with arrow keys and supports restart, tracks, 
   await page.keyboard.down('ArrowUp');
   await page.waitForTimeout(450);
   const beforeBrake = await page.evaluate(() => Racer.harness.state.cars[0].speed);
+  await page.keyboard.up('ArrowUp');
   await page.keyboard.down('ArrowDown');
   await page.waitForTimeout(300);
   await page.keyboard.up('ArrowDown');
-  await page.keyboard.up('ArrowUp');
   const afterBrake = await page.evaluate(() => Racer.harness.state.cars[0].speed);
   assert.ok(afterBrake < beforeBrake - 20, `brake should slow ${beforeBrake} -> ${afterBrake}`);
 

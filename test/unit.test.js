@@ -294,6 +294,41 @@ test('releasing steering settles yaw instead of spinning into a U-turn', () => {
   assert.ok(Math.hypot(car.vx, car.vy) > 150, 'car should keep sliding momentum after release');
 });
 
+test('low track grip still accelerates but slides when turning', () => {
+  const { Racer, config } = setup();
+  const track = {
+    startX: 0,
+    startY: 0,
+    startHeading: 0,
+    startIndex: 0,
+    totalLength: 100000,
+    raycast: () => config.sensors.range,
+    collisionAt: () => null,
+    nearest: (x, y) => ({ index: 0, progress: x, lateral: y }),
+    tangentX: [1],
+    tangentY: [0],
+    halfWidths: [100],
+    halfWidth: 100
+  };
+  const local = JSON.parse(JSON.stringify(config));
+  local.car.surfaceGrip = 0.15;
+  const car = Racer.spawnCar(track, local);
+  for (let i = 0; i < 60; i++) {
+    car.update({ steer: 0, throttle: 1, brake: 0 }, local.sim.dt);
+  }
+  assert.ok(car.speed > 100, `low grip acceleration speed ${car.speed}`);
+  assert.ok(car.x > 40, `low grip distance ${car.x}`);
+
+  car.vx = Math.max(car.vx, 180);
+  car.speed = car.vx;
+  let maxSlip = 0;
+  for (let i = 0; i < 36; i++) {
+    car.update({ steer: 1, throttle: 1, brake: 0 }, local.sim.dt);
+    maxSlip = Math.max(maxSlip, Math.abs(car.slipAngle));
+  }
+  assert.ok(maxSlip > 0.2, `low grip corner slide ${maxSlip}`);
+});
+
 test('front-wheel torque accelerates the car without spinning in place', () => {
   const { Racer, config } = setup();
   const track = {

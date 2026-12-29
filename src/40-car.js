@@ -113,14 +113,15 @@
         car.locked = lockAmount;
         const lateralGrip = 1 - lockAmount * (1 - LOCKED_LATERAL);
         const brakeGrip = 1 - lockAmount * (1 - LOCKED_BRAKE);
-        let frontLong = engineForce - brakeForce * 0.6 * brakeGrip;
+        let frontBrake = -brakeForce * 0.6 * brakeGrip;
         let frontLat = -FRONT_CORNERING * frontSlip * gripBlend * lateralGrip;
-        const frontMag = Math.hypot(frontLong, frontLat);
+        const frontMag = Math.hypot(frontBrake, frontLat);
         if (frontMag > frontLimit) {
           const scale = frontLimit / Math.max(frontMag, 1e-6);
-          frontLong *= scale;
+          frontBrake *= scale;
           frontLat *= scale;
         }
+        const frontLong = engineForce + frontBrake;
 
         let rearLong = -brakeForce * 0.4 * brakeGrip;
         let rearLat = -REAR_CORNERING * rearSlip * gripBlend * lateralGrip;
