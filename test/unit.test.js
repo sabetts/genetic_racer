@@ -506,6 +506,109 @@ test('skid marks record drifting tires, persist, fade, and reset', () => {
   assert.equal(slowMarks.count(), 0, 'slow launch wiggles should not leave marks');
 });
 
+test('skid marks batch strokes and cull segments outside the camera view', () => {
+  const { Racer, config } = setup();
+  const marks = Racer.createSkidMarks(config);
+  const track = {};
+  const car = {
+    x: 0,
+    y: 0,
+    heading: 0,
+    alive: true,
+    finished: false,
+    slipAngle: 0.4,
+    vx: 200,
+    vy: 40,
+    steer: 0
+  };
+  const state = { track, cars: [car], runToken: 1, dtSim: config.sim.dt };
+  marks.update(state);
+  for (let i = 0; i < 300; i++) {
+    car.x += 10;
+    marks.update(state);
+  }
+  const total = marks.count();
+  assert.ok(total >= 590, `expected many segments, got ${total}`);
+
+  function makeContext() {
+    return {
+      strokeStyle: '',
+      lineWidth: 0,
+      lineCap: '',
+      strokes: 0,
+      moves: 0,
+      lines: 0,
+      paths: 0,
+      save() {},
+      restore() {},
+      beginPath() {
+        this.paths++;
+      },
+      moveTo() {
+        this.moves++;
+      },
+      lineTo() {
+        this.lines++;
+      },
+      stroke() {
+        this.strokes++;
+        this.lastStyle = this.strokeStyle;
+        this.lastWidth = this.lineWidth;
+      }
+    };
+  }
+
+  const full = makeContext();
+  marks.draw(full);
+  assert.ok(full.strokes <= 30, `expected batched strokes, got ${full.strokes}`);
+  assert.ok(full.moves >= total, `expected all ${total} segments drawn`);
+  assert.equal(full.lines, full.moves);
+  assert.match(full.lastStyle, /^rgba\(6, 8, 11, 0\.\d+\)$/);
+
+  const near = makeContext();
+  marks.draw(near, { centerX: 0, centerY: 0, viewW: 200, viewH: 200, scale: 1 });
+  assert.ok(near.strokes > 0, 'nearby marks should still draw');
+  assert.ok(near.strokes <= 30, `expected batched strokes, got ${near.strokes}`);
+  assert.ok(near.moves < total / 4, `expected culling, drew ${near.moves}/${total}`);
+
+  const far = makeContext();
+  marks.draw(far, { centerX: 99999, centerY: 99999, viewW: 200, viewH: 200, scale: 1 });
+  assert.equal(far.strokes, 0);
+  assert.equal(far.moves, 0);
+});
+
+test('skid marks trim tire contacts to the track boundary', () => {
+  const { Racer, config } = setup();
+  const marks = Racer.createSkidMarks(config);
+  const track = {
+    normalX: [1],
+    normalY: [0],
+    nearest(px) {
+      return { index: 0, lateral: px, halfWidth: 5 };
+    }
+  };
+  const car = {
+    x: -5,
+    y: 0,
+    heading: 0,
+    alive: true,
+    finished: false,
+    slipAngle: 0.4,
+    vx: 200,
+    vy: 40,
+    steer: 0
+  };
+  const state = { track, cars: [car], runToken: 1, dtSim: config.sim.dt };
+  marks.update(state);
+  car.x = 5;
+  marks.update(state);
+  assert.equal(marks.count(), 2);
+  for (const seg of marks.segments()) {
+    assert.ok(seg.x1 <= 4.5001, `start x ${seg.x1}`);
+    assert.ok(seg.x2 <= 4.5001, `end x ${seg.x2}`);
+  }
+});
+
 test('episode results are deterministic for the same genomes', () => {
   const { Racer, config, track } = setup();
   const sizes = Racer.nn.layerSizes(config);

@@ -835,6 +835,44 @@ test('camera view cycles follow zoom levels and map tap toggles fit and follow',
   await page.close();
 });
 
+test('skid marks batch into a handful of strokes on the first corner', { timeout: 120000 }, async () => {
+  const { page, errors } = await openPage('?mode=headless&ui=1&brain=0&track=mountain-pass');
+  const result = await page.evaluate(() => {
+    const h = Racer.harness;
+    const canvas = document.getElementById('stage');
+    const ctx = canvas.getContext('2d');
+    const origStroke = ctx.stroke.bind(ctx);
+    const isSkid = () => /^rgba\(6, 8, 11/.test(String(ctx.strokeStyle));
+    let skidStrokes = 0;
+    let totalStrokes = 0;
+    ctx.stroke = (...args) => {
+      totalStrokes++;
+      if (isSkid()) skidStrokes++;
+      return origStroke(...args);
+    };
+    h.startGeneration();
+    let maxSegments = 0;
+    let maxSkidStrokes = 0;
+    let maxTotalStrokes = 0;
+    for (let f = 0; f < 130; f++) {
+      h.tick(1);
+      skidStrokes = 0;
+      totalStrokes = 0;
+      h.render({ dtSim: 1 / 60, dtReal: 1 / 60 });
+      const segments = Racer.renderer.stats.skidSegments;
+      maxSegments = Math.max(maxSegments, segments);
+      maxSkidStrokes = Math.max(maxSkidStrokes, skidStrokes);
+      maxTotalStrokes = Math.max(maxTotalStrokes, totalStrokes);
+    }
+    return { maxSegments, maxSkidStrokes, maxTotalStrokes };
+  });
+  assert.ok(result.maxSegments > 300, `expected skid marks, got ${result.maxSegments}`);
+  assert.ok(result.maxSkidStrokes <= 30, `skid strokes/frame ${result.maxSkidStrokes}`);
+  assert.ok(result.maxSkidStrokes < result.maxTotalStrokes / 2);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('track selector switches layouts and resets the run', { timeout: 120000 }, async () => {
   const { page, errors } = await openPage('?mode=headless&ui=1&brain=0');
 

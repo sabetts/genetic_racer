@@ -3720,6 +3720,24 @@ select.select {
     const fadeSeconds = config.render.skidFadeSeconds || 8;
     const maxSegments = config.render.skidMaxSegments || 2000;
     const maxJump = Math.max(cc.length * 2.5, 60);
+    const maxAlpha = 0.72;
+    const alphaLevels = 12;
+    const widthLevels = 2;
+    const minDrawAlpha = 0.012;
+    const minWidth = tireWidth * 0.9;
+    const maxWidth = tireWidth * 1.15;
+    const widthSpan = Math.max(1e-6, maxWidth - minWidth);
+    const alphaStyles = [];
+    for (let i = 0; i < alphaLevels; i++) {
+      const alpha = ((i + 0.5) / alphaLevels) * maxAlpha;
+      alphaStyles.push(`rgba(6, 8, 11, ${alpha.toFixed(3)})`);
+    }
+    const bucketWidths = [];
+    for (let i = 0; i < widthLevels; i++) {
+      bucketWidths.push(minWidth + widthSpan * ((i + 0.5) / widthLevels));
+    }
+    const buckets = [];
+    for (let i = 0; i < alphaLevels * widthLevels; i++) buckets.push([]);
     const segments = [];
     const previous = new Map();
     let currentTrack = null;
@@ -3730,7 +3748,27 @@ select.select {
       previous.clear();
     }
 
-    function contacts(car) {
+    function clampContact(point, track, car) {
+      if (
+        !track ||
+        typeof track.nearest !== 'function' ||
+        !track.normalX ||
+        !track.normalY
+      ) {
+        return point;
+      }
+      const near = track.nearest(point.x, point.y, car.lastIndex);
+      if (!near || !(near.halfWidth > 0)) return point;
+      const limit = Math.max(0, near.halfWidth - 0.5);
+      if (Math.abs(near.lateral) <= limit) return point;
+      const nx = track.normalX[near.index];
+      const ny = track.normalY[near.index];
+      if (!Number.isFinite(nx) || !Number.isFinite(ny)) return point;
+      const delta = near.lateral - Math.sign(near.lateral) * limit;
+      return { x: point.x - nx * delta, y: point.y - ny * delta };
+    }
+
+    function contacts(car, track) {
       const cos = Math.cos(car.heading);
       const sin = Math.sin(car.heading);
       const point = (side) => {
@@ -3740,7 +3778,10 @@ select.select {
           y: car.y + sin * frontAxle + cos * localY
         };
       };
-      return { left: point(-1), right: point(1) };
+      return {
+        left: clampContact(point(-1), track, car),
+        right: clampContact(point(1), track, car)
+      };
     }
 
     function update(state) {
@@ -3801,7 +3842,7 @@ select.select {
           clamp((slip - threshold) / 0.3, 0, 1),
           locked * 0.85
         );
-        const current = contacts(car);
+        const current = contacts(car, track);
         const old = previous.get(car);
         previous.set(car, current);
         if (!old) continue;
@@ -3828,24 +3869,65 @@ select.select {
         }
       }
       if (segments.length > maxSegments) {
-        segments.splice(0, segments.length - maxSegments);
+        const drop = segments.length - maxSegments;
+        segments.copyWithin(0, drop);
+        segments.length = maxSegments;
       }
     }
 
-    function draw(ctx) {
+    function draw(ctx, camera) {
       if (!segments.length) return;
-      ctx.save();
-      ctx.lineCap = 'round';
+      let cullX = 0;
+      let cullY = 0;
+      let cullR2 = Infinity;
+      if (camera && camera.scale > 0 && camera.viewW > 0 && camera.viewH > 0) {
+        const radius =
+          Math.hypot(camera.viewW, camera.viewH) / (2 * camera.scale) + 24;
+        cullX = camera.centerX;
+        cullY = camera.centerY;
+        cullR2 = radius * radius;
+      }
+      for (let i = 0; i < buckets.length; i++) buckets[i].length = 0;
       for (let i = 0; i < segments.length; i++) {
         const seg = segments[i];
         const remaining = 1 - seg.age / seg.life;
         if (remaining <= 0) continue;
         const alpha = seg.alpha * Math.min(1, remaining * 1.6);
-        ctx.strokeStyle = `rgba(6, 8, 11, ${alpha.toFixed(3)})`;
-        ctx.lineWidth = seg.width;
+        if (alpha < minDrawAlpha) continue;
+        if (cullR2 !== Infinity) {
+          const dx1 = seg.x1 - cullX;
+          const dy1 = seg.y1 - cullY;
+          if (dx1 * dx1 + dy1 * dy1 > cullR2) {
+            const dx2 = seg.x2 - cullX;
+            const dy2 = seg.y2 - cullY;
+            if (dx2 * dx2 + dy2 * dy2 > cullR2) continue;
+          }
+        }
+        const alphaIndex = Math.min(
+          alphaLevels - 1,
+          Math.floor((alpha / maxAlpha) * alphaLevels)
+        );
+        const widthIndex = Math.min(
+          widthLevels - 1,
+          Math.max(0, Math.floor(((seg.width - minWidth) / widthSpan) * widthLevels))
+        );
+        buckets[widthIndex * alphaLevels + alphaIndex].push(seg);
+      }
+      ctx.save();
+      ctx.lineCap = 'round';
+      for (let b = 0; b < buckets.length; b++) {
+        const list = buckets[b];
+        if (!list.length) continue;
+        const alphaIndex = b % alphaLevels;
+        const widthIndex = (b - alphaIndex) / alphaLevels;
+        ctx.strokeStyle = alphaStyles[alphaIndex];
+        ctx.lineWidth = bucketWidths[widthIndex];
         ctx.beginPath();
-        ctx.moveTo(seg.x1, seg.y1);
-        ctx.lineTo(seg.x2, seg.y2);
+        for (let i = 0; i < list.length; i++) {
+          const seg = list[i];
+          ctx.moveTo(seg.x1, seg.y1);
+          ctx.lineTo(seg.x2, seg.y2);
+        }
         ctx.stroke();
       }
       ctx.restore();
@@ -3900,8 +3982,6 @@ select.select {
     };
     let lastStats = { carsDrawn: 0, width: 0, height: 0, scale: 1 };
     const skidMarks = createSkidMarks(config);
-    let skidClipTrack = null;
-    let skidClipPath = null;
 
     function resize() {
       dpr = Math.max(1, Math.min(2.5, window.devicePixelRatio || 1));
@@ -4464,21 +4544,7 @@ select.select {
         ctx.translate(-camera.centerX, -camera.centerY);
         drawTrack(track);
         skidMarks.update(state);
-        if (skidMarks.count()) {
-          if (skidClipTrack !== track) {
-            const clip = new Path2D();
-            const outer = worldPath(track.outerLoop);
-            const inner = worldPath(track.innerLoop);
-            clip.addPath(outer);
-            clip.addPath(inner);
-            skidClipTrack = track;
-            skidClipPath = clip;
-          }
-          ctx.save();
-          ctx.clip(skidClipPath, 'evenodd');
-          skidMarks.draw(ctx);
-          ctx.restore();
-        }
+        if (skidMarks.count()) skidMarks.draw(ctx, camera);
 
         if (state.cars) {
           const leaderIndex =
