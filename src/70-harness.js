@@ -675,6 +675,7 @@
         slipAngle: car.slipAngle,
         frontSlip: car.frontSlip,
         rearSlip: car.rearSlip,
+        locked: car.locked,
         steer: car.steer,
         throttle: car.throttle,
         brake: car.brake,

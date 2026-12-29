@@ -10,6 +10,10 @@
   const REAR_CORNERING = 700;
   const LOW_SPEED_GRIP = 25;
   const COAST_YAW_DAMPING = 1400;
+  const BRAKE_LOCK_START = 0.55;
+  const BRAKE_LOCK_FULL = 0.9;
+  const LOCKED_LATERAL = 0.25;
+  const LOCKED_BRAKE = 0.5;
   const SUBSTEPS = 2;
 
   function steeringScale(speed, config) {
@@ -32,6 +36,7 @@
       slipAngle: 0,
       frontSlip: 0,
       rearSlip: 0,
+      locked: 0,
       steer: 0,
       throttle: 0,
       brake: 0,
@@ -102,8 +107,14 @@
 
         const engineForce = throttle * cc.accel * CAR_MASS;
         const brakeForce = brake * cc.brakeDecel * CAR_MASS;
-        let frontLong = engineForce - brakeForce * 0.6;
-        let frontLat = -FRONT_CORNERING * frontSlip * gripBlend;
+        const lockAmount =
+          clamp((brake - BRAKE_LOCK_START) / (BRAKE_LOCK_FULL - BRAKE_LOCK_START), 0, 1) *
+          clamp(speedMagnitude / 35, 0, 1);
+        car.locked = lockAmount;
+        const lateralGrip = 1 - lockAmount * (1 - LOCKED_LATERAL);
+        const brakeGrip = 1 - lockAmount * (1 - LOCKED_BRAKE);
+        let frontLong = engineForce - brakeForce * 0.6 * brakeGrip;
+        let frontLat = -FRONT_CORNERING * frontSlip * gripBlend * lateralGrip;
         const frontMag = Math.hypot(frontLong, frontLat);
         if (frontMag > frontLimit) {
           const scale = frontLimit / Math.max(frontMag, 1e-6);
@@ -111,8 +122,8 @@
           frontLat *= scale;
         }
 
-        let rearLong = -brakeForce * 0.4;
-        let rearLat = -REAR_CORNERING * rearSlip * gripBlend;
+        let rearLong = -brakeForce * 0.4 * brakeGrip;
+        let rearLat = -REAR_CORNERING * rearSlip * gripBlend * lateralGrip;
         const rearMag = Math.hypot(rearLong, rearLat);
         if (rearMag > rearLimit) {
           const scale = rearLimit / Math.max(rearMag, 1e-6);

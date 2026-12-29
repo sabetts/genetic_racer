@@ -257,11 +257,18 @@
           Math.abs(vy + frontAxle * yawRate),
           Math.abs(vy - rearAxle * yawRate)
         );
-        if (slip <= threshold || speed < minSpeed || lateralSpeed < minLateral) {
+        const locked = clamp(car.locked || 0, 0, 1);
+        const goodSlip =
+          slip > threshold && speed >= minSpeed && lateralSpeed >= minLateral;
+        const lockedSkid = locked > 0.15 && speed >= 25;
+        if (!goodSlip && !lockedSkid) {
           previous.delete(car);
           continue;
         }
-        const intensity = clamp((slip - threshold) / 0.3, 0, 1);
+        const intensity = Math.max(
+          clamp((slip - threshold) / 0.3, 0, 1),
+          locked * 0.85
+        );
         const current = contacts(car);
         const old = previous.get(car);
         previous.set(car, current);

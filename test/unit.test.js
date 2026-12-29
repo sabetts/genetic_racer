@@ -324,6 +324,63 @@ test('front-wheel torque accelerates the car without spinning in place', () => {
   assert.ok(Math.abs(car.heading) < 0.05, `heading ${car.heading}`);
 });
 
+test('hard braking locks the tires, slides in corners, and leaves skid marks', () => {
+  const { Racer, config } = setup();
+  const track = {
+    startX: 0,
+    startY: 0,
+    startHeading: 0,
+    startIndex: 0,
+    totalLength: 100000,
+    raycast: () => config.sensors.range,
+    collisionAt: () => null,
+    nearest: (x, y) => ({ index: 0, progress: x, lateral: y }),
+    tangentX: [1],
+    tangentY: [0],
+    halfWidths: [100],
+    halfWidth: 100
+  };
+
+  const straight = Racer.spawnCar(track, config);
+  straight.vx = 220;
+  straight.speed = 220;
+  const straightMarks = Racer.createSkidMarks(config);
+  const straightState = {
+    track,
+    cars: [straight],
+    runToken: 1,
+    dtSim: config.sim.dt
+  };
+  straightMarks.update(straightState);
+  let maxLock = 0;
+  for (let i = 0; i < 15; i++) {
+    straight.update({ steer: 0, throttle: 0, brake: 1 }, config.sim.dt);
+    maxLock = Math.max(maxLock, straight.locked);
+    straightMarks.update(straightState);
+  }
+  assert.ok(maxLock > 0.7, `lock amount ${maxLock}`);
+  assert.ok(straight.speed < 200, 'braking should still slow the car');
+  assert.ok(straightMarks.count() > 0, 'locked straight braking should leave marks');
+
+  const corner = Racer.spawnCar(track, config);
+  corner.vx = 280;
+  corner.speed = 280;
+  const cornerMarks = Racer.createSkidMarks(config);
+  const cornerState = { track, cars: [corner], runToken: 2, dtSim: config.sim.dt };
+  cornerMarks.update(cornerState);
+  let maxBody = 0;
+  let maxCornerLock = 0;
+  for (let i = 0; i < 36; i++) {
+    corner.update({ steer: 1, throttle: 0, brake: 1 }, config.sim.dt);
+    maxBody = Math.max(maxBody, Math.abs(corner.slipAngle));
+    maxCornerLock = Math.max(maxCornerLock, corner.locked);
+    cornerMarks.update(cornerState);
+  }
+  assert.ok(maxCornerLock > 0.7, `corner lock ${maxCornerLock}`);
+  assert.ok(maxBody > 0.25, `braking slide ${maxBody}`);
+  assert.ok(cornerMarks.count() > 0, 'braking slide should leave marks');
+});
+
 test('skid marks record drifting tires, persist, fade, and reset', () => {
   const { Racer, config } = setup();
   const marks = Racer.createSkidMarks(config);
