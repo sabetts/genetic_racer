@@ -4880,6 +4880,8 @@ body.headless.tune-open #tunePanel {
           smoothTime =
             config.render.cameraFollowSmoothSlow +
             (config.render.cameraFollowSmoothFast - config.render.cameraFollowSmoothSlow) * follow;
+          const zoom = cameraFollowZoom(state);
+          smoothTime /= 1 + (zoom - 1) * 2.5;
         }
         const maxSpeed = recentering
           ? config.render.cameraResetMaxSpeed
@@ -5992,7 +5994,7 @@ body.headless.tune-open #tunePanel {
     ui.pause.textContent = paused ? 'Resume' : 'Pause';
     ui.speed.textContent = `${speeds[speedIndex]}×`;
     const follow = st.cameraMode === 'follow';
-    ui.camera.textContent = follow ? 'Follow' : 'Fit';
+    ui.camera.textContent = follow ? formatFollowZoom(st.cameraZoom || 1) : 'Fit';
     ui.camera.classList.toggle('active', follow);
     drawSpark();
   }

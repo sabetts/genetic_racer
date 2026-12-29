@@ -619,6 +619,8 @@
           smoothTime =
             config.render.cameraFollowSmoothSlow +
             (config.render.cameraFollowSmoothFast - config.render.cameraFollowSmoothSlow) * follow;
+          const zoom = cameraFollowZoom(state);
+          smoothTime /= 1 + (zoom - 1) * 2.5;
         }
         const maxSpeed = recentering
           ? config.render.cameraResetMaxSpeed

@@ -118,7 +118,7 @@
     ui.pause.textContent = paused ? 'Resume' : 'Pause';
     ui.speed.textContent = `${speeds[speedIndex]}×`;
     const follow = st.cameraMode === 'follow';
-    ui.camera.textContent = follow ? 'Follow' : 'Fit';
+    ui.camera.textContent = follow ? formatFollowZoom(st.cameraZoom || 1) : 'Fit';
     ui.camera.classList.toggle('active', follow);
     drawSpark();
   }

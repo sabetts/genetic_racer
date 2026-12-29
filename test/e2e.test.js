@@ -723,6 +723,13 @@ test('camera view cycles follow zoom levels and map tap toggles fit and follow',
   assert.equal(state.mode, 'follow');
   assert.equal(state.zoom, 2);
   assert.equal(state.label, 'Follow 2\u00d7');
+  await page.evaluate(() => Racer.refreshView());
+  state = await page.evaluate(() => ({
+    zoom: Racer.harness.state.cameraZoom,
+    label: document.getElementById('btnCamera').textContent
+  }));
+  assert.equal(state.zoom, 2);
+  assert.equal(state.label, 'Follow 2\u00d7');
 
   await page.click('#btnCamera');
   state = await page.evaluate(() => ({
@@ -797,6 +804,32 @@ test('camera view cycles follow zoom levels and map tap toggles fit and follow',
   assert.equal(clamped.low, 1);
   assert.equal(clamped.afterReset, 1);
   assert.equal(clamped.afterManual, 1);
+
+  const zoomFollow = await page.evaluate(() => {
+    const h = Racer.harness;
+    h.startDemo();
+    h.setCameraFollow(1);
+    h.setCameraMode('follow');
+    h.setCameraZoom(4);
+    h.render({ snapCamera: true, dtSim: 1 / 60, dtReal: 1 / 60 });
+    let offscreen = 0;
+    let maxLag = 0;
+    for (let i = 0; i < 300; i++) {
+      h.tick(1);
+      h.render({ dtSim: 1 / 60, dtReal: 1 / 60 });
+      const car = h.state.cars[0];
+      if (!car) continue;
+      const screen = Racer.renderer.project(car.x, car.y);
+      if (screen.x < 0 || screen.x > 1280 || screen.y < 0 || screen.y > 800) offscreen++;
+      maxLag = Math.max(
+        maxLag,
+        Math.hypot(Racer.renderer.stats.camera.centerX - car.x, Racer.renderer.stats.camera.centerY - car.y)
+      );
+    }
+    return { offscreen, maxLag, alive: h.state.cars[0] && h.state.cars[0].alive };
+  });
+  assert.equal(zoomFollow.offscreen, 0, 'max zoom camera should keep the car on screen');
+  assert.ok(zoomFollow.maxLag < 90, `max zoom camera lag ${zoomFollow.maxLag}`);
 
   assert.deepEqual(errors, []);
   await page.close();
