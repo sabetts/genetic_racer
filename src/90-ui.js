@@ -118,7 +118,9 @@
     ui.pause.textContent = paused ? 'Resume' : 'Pause';
     ui.speed.textContent = `${speeds[speedIndex]}×`;
     const follow = st.cameraMode === 'follow';
-    ui.camera.textContent = follow ? formatFollowZoom(st.cameraZoom || 1) : 'Fit';
+    ui.camera.textContent = follow
+      ? formatFollowZoom(st.cameraZoom || 1, isCompact())
+      : 'Fit';
     ui.camera.classList.toggle('active', follow);
     drawSpark();
   }
@@ -311,20 +313,29 @@
     drawBrain(true);
   }
 
-  function formatFollowZoom(zoom) {
+  function formatFollowZoom(zoom, compact) {
     const value = Number(zoom) || 1;
     const rounded = Math.round(value);
-    if (Math.abs(value - rounded) < 0.05) {
-      return rounded === 1 ? 'Follow' : `Follow ${rounded}\u00d7`;
+    const isOne = Math.abs(value - 1) < 0.05;
+    if (compact) {
+      if (isOne) return 'Follow';
+      return Math.abs(value - rounded) < 0.05
+        ? `${rounded}\u00d7`
+        : `${value.toFixed(1)}\u00d7`;
     }
-    return `Follow ${value.toFixed(1)}\u00d7`;
+    if (isOne) return 'Follow';
+    return Math.abs(value - rounded) < 0.05
+      ? `Follow ${rounded}\u00d7`
+      : `Follow ${value.toFixed(1)}\u00d7`;
   }
 
   function updateTrackUi() {
     const current = harness.track;
     ui.track.value = current.id;
     const follow = harness.state.cameraMode === 'follow';
-    ui.camera.textContent = follow ? formatFollowZoom(harness.state.cameraZoom) : 'Fit';
+    ui.camera.textContent = follow
+      ? formatFollowZoom(harness.state.cameraZoom, isCompact())
+      : 'Fit';
     ui.camera.classList.toggle('active', follow);
     ui.camera.title = follow ? 'Cycle follow zoom / fit view' : 'Switch to follow view';
   }

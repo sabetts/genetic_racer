@@ -2778,7 +2778,7 @@ test('free-drive race page supports touch controls on mobile', { timeout: 120000
   }));
   assert.equal(view.mode, 'follow');
   assert.equal(view.zoom, 2);
-  assert.equal(view.label, 'Follow 2\u00d7');
+  assert.equal(view.label, '2\u00d7');
 
   await page.dispatchEvent('#stage', 'pointerdown', {
     pointerId: 31,

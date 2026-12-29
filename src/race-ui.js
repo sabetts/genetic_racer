@@ -4,6 +4,11 @@
   const params = new URLSearchParams(window.location.search);
   const config = Racer.config;
   const root = document.documentElement;
+  const compactMedia = window.matchMedia
+    ? window.matchMedia('(max-width: 860px), (pointer: coarse) and (max-width: 1366px)')
+    : null;
+  const isCompact = () =>
+    compactMedia ? compactMedia.matches : window.innerWidth <= 860 || window.innerHeight <= 500;
   const canvas = document.getElementById('stage');
   const trackSelect = document.getElementById('selTrack');
   const speedNode = document.getElementById('hudSpeed');
@@ -86,18 +91,27 @@
     if (paused) accumulator = 0;
   }
 
-  function formatFollowZoom(zoom) {
+  function formatFollowZoom(zoom, compact) {
     const value = Number(zoom) || 1;
     const rounded = Math.round(value);
-    if (Math.abs(value - rounded) < 0.05) {
-      return rounded === 1 ? 'Follow' : `Follow ${rounded}\u00d7`;
+    const isOne = Math.abs(value - 1) < 0.05;
+    if (compact) {
+      if (isOne) return 'Follow';
+      return Math.abs(value - rounded) < 0.05
+        ? `${rounded}\u00d7`
+        : `${value.toFixed(1)}\u00d7`;
     }
-    return `Follow ${value.toFixed(1)}\u00d7`;
+    if (isOne) return 'Follow';
+    return Math.abs(value - rounded) < 0.05
+      ? `Follow ${rounded}\u00d7`
+      : `Follow ${value.toFixed(1)}\u00d7`;
   }
 
   function syncViewButton() {
     const follow = harness.state.cameraMode === 'follow';
-    viewBtn.textContent = follow ? formatFollowZoom(harness.state.cameraZoom) : 'Fit';
+    viewBtn.textContent = follow
+      ? formatFollowZoom(harness.state.cameraZoom, isCompact())
+      : 'Fit';
     viewBtn.classList.toggle('active', follow);
     viewBtn.title = follow ? 'Cycle follow zoom / fit view' : 'Switch to follow view';
   }
@@ -167,6 +181,7 @@
     }
     statusNode.textContent = text;
     statusNode.classList.toggle('crashed', crashed);
+    syncViewButton();
   }
 
   function bindTouch(id, action) {
